@@ -1,6 +1,6 @@
 # Production operations handover
 
-This document distinguishes prepared source and disposable tests from the work required before go-live. The HTTP rehearsal bundle is retained under `deploy/onprem-test/`. Fresh images, final production Compose, secret mounts and deployment changes require the coordinated release decision; these notes do not authorize changing an existing database or service.
+This document distinguishes prepared source and disposable tests from the work required before go-live. The HTTP rehearsal bundle is retained under `deploy/onprem-test/`. A candidate production Compose bundle is now under `deploy/production/`. It is for a new empty deployment and still needs a live TLS, migration and restore rehearsal before go-live. These notes do not authorize changing an existing database or service.
 
 Configuration contracts: [backend production settings](../../backend/PRODUCTION_SETTINGS.md), [database policy tools](database/README.md), and [current-image startup procedure](../../deploy/onprem-test/README.md). Current release acceptance gates are documented below. Local synthetic test artifacts under ignored `notes/deploy/testing-notes/` are supporting evidence, not a production audit record.
 
@@ -12,7 +12,7 @@ Configuration contracts: [backend production settings](../../backend/PRODUCTION_
 | Frontend | Missing-asset 404s, Docker DNS recovery, Host preservation, query-safe access logs and security headers exercised with cached Nginx runtimes. Opt-in `onprem` image target prepared on port 8080. | Build the actual candidate image and test final topology. Existing frontend CI still selects the separate `production` target; do not assume it builds the candidate. |
 | Database | Reviewable new-empty-database role/grant/audit SQL. Disposable PostgreSQL 18 tests exercised migration/runtime separation, Django migrations and CRUD, denied DDL/escalation and wrong-password rejection. | Existing-database transition, real identities/rotation, SCRAM/HBA audit, certificate verification and final credential separation. Role tests are not TLS evidence. |
 | Recovery | Disposable PostgreSQL 18 base backup plus archived-WAL recovery to a restore point kept marker A, excluded later marker B and left source unchanged. | Independent encrypted repository, key escrow, selected/supported backup tooling, approved RPO/RTO and full restore drill. The small fixture's seconds-long recovery is not a capacity or production RTO measurement. |
-| Deployment | Current startup bundle supplies locks, deadlines, protected env handling, collision checks, explicit migrations, authenticated DB query and bounded logs. | Coordinated immutable release manifest, final production Compose, HTTPS, secret mounts, health-gated updates and schema-aware rollback rehearsal. |
+| Deployment | Current startup bundle supplies locks, deadlines, protected env handling, collision checks, explicit migrations, authenticated DB query and bounded logs. | Coordinated immutable release manifest, live candidate Compose/HTTPS/secret-mount testing, health-gated updates and schema-aware rollback rehearsal. |
 
 These results do not establish production readiness. Preserve the existing stack, credentials and data until a deliberate transition is reviewed. Do not prune volumes or treat an unlabelled existing volume as an empty deployment.
 
@@ -94,4 +94,4 @@ Assign named primary/backup owners for releases, database/admin credential escro
 
 ## Final decision boundary
 
-Prepared source can be reviewed now. Production acceptance remains blocked on the coordinated fresh-image build and scanning decision, final production Compose and secret/CA mounts, registry and credential provisioning, real TLS/certificate lifecycle, independent encrypted backup storage and restore evidence, actual mail delivery, host/browser tests and operational ownership. Record each gate's owner and evidence before go-live; no current test result substitutes for these gates.
+Prepared source can be reviewed now. Production acceptance remains blocked on the coordinated fresh-image build and scanning decision, live verification of the candidate production Compose and secret/CA mounts, registry and credential provisioning, real TLS/certificate lifecycle, independent encrypted backup storage and restore evidence, actual mail delivery, host/browser tests and operational ownership. Record each gate's owner and evidence before go-live; no current test result substitutes for these gates.

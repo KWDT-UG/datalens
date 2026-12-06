@@ -39,14 +39,11 @@ See [GitHub's package publishing documentation](https://docs.github.com/en/packa
 
 ## Deployment bundle delivery
 
-The production Ubuntu server will receive a small versioned deployment archive
-containing the final Compose file, startup/preflight scripts, configuration
-examples and a release manifest with both image digests. The archive will be
-built from the tagged source and transferred or downloaded to the server.
-Application source, Git history and build tools are unnecessary on that server.
-The final production Compose bundle and its archive publishing step are still
-to be implemented. Keep real secrets and CA private keys in protected host
-locations outside the archive.
+The candidate production bundle is in `deploy/production/`: Compose, preflight,
+TLS/HBA configuration and configuration examples. Copy only this directory to the
+server; no application source, Git history or build tools are needed. A versioned
+archive and release manifest publishing step remain to be implemented. Keep real
+secrets and private keys in protected host locations outside the bundle.
 
 ## Consuming a release
 

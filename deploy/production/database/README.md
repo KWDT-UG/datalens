@@ -1,6 +1,6 @@
 # Database privilege preparation
 
-These are reviewable PostgreSQL 18 policy tools, **not automatic startup actions**. The current rehearsal stack still shares bootstrap credentials with the app. The final production Compose/secrets wiring is not supplied by these files.
+These are reviewable PostgreSQL 18 policy tools, **not automatic startup actions**. The separate candidate production Compose in the parent directory supplies secret-file mounts and distinct migration/runtime identities.
 
 For a new, empty application database, `prepare-new-roles.sql` takes psql variables `database_name`, `migration_role`, `runtime_role`, and explicit `allow_new_database=true`. It refuses existing roles, non-system schemas, public relations/routines/types, added extensions, reserved role names, maintenance/template databases and a mismatched database. Rejections happen before role or ACL mutations. It creates NOLOGIN identities without passwords: migration owns future application objects; runtime receives ordinary DML and sequence usage, without schema creation or DB/role administration. Review the PUBLIC CONNECT/TEMP revocation for the intended dedicated DB before use.
 
