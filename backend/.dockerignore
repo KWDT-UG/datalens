@@ -1,0 +1,22 @@
+# Local credentials and developer data must not enter the image build context.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+secrets/
+.git/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.coverage*
+htmlcov/
+staticfiles/
+media/

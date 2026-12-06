@@ -1,12 +1,11 @@
 """Email delivery helpers with Mailtrap API support."""
 
+import logging
 from email.utils import parseaddr
 from importlib import import_module
-import logging
 
 from django.conf import settings
 from django.core.mail import send_mail
-
 
 logger = logging.getLogger(__name__)
 
@@ -26,15 +25,13 @@ def send_transactional_email(*, subject, message, recipient_list, html_message=N
                 recipient_list=recipient_list,
                 html_message=html_message,
             )
-        except Exception as error:
+        except Exception:
             logger.warning(
-                "Configured Django email backend rejected a transactional email (%s): %s",
-                type(error).__name__,
-                error,
+                "Configured Django email backend rejected a transactional email."
             )
             raise EmailDeliveryError(
                 "The configured email backend rejected the email."
-            ) from error
+            ) from None
         return
 
     if settings.MAILTRAP_USE_SANDBOX and not settings.MAILTRAP_INBOX_ID:
@@ -67,14 +64,12 @@ def send_transactional_email(*, subject, message, recipient_list, html_message=N
             mail_kwargs["html"] = html_message
         email = mailtrap.Mail(**mail_kwargs)
         result = client.send(email)
-    except Exception as error:
-        logger.warning(
-            "Mailtrap rejected a transactional email (%s): %s",
-            type(error).__name__,
-            error,
-        )
-        raise EmailDeliveryError("Mailtrap could not accept the email.") from error
+    except Exception:
+        logger.warning("Mailtrap rejected a transactional email.")
+        raise EmailDeliveryError("Mailtrap could not accept the email.") from None
 
     if isinstance(result, dict) and not result.get("success", False):
-        logger.warning("Mailtrap returned an unsuccessful transactional-email response.")
+        logger.warning(
+            "Mailtrap returned an unsuccessful transactional-email response."
+        )
         raise EmailDeliveryError("Mailtrap could not accept the email.")
