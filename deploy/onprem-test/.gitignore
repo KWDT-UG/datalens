@@ -1,0 +1,6 @@
+.env
+.env.*
+!.env.example
+.start.lock
+__pycache__/
+*.log

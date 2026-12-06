@@ -1202,3 +1202,11 @@ Local verification on 2026-10-03:
   relationships as well as the legacy activity fields. This keeps a freshly
   migrated-and-seeded database consistent with databases whose older activity
   rows were backfilled by the migration.
+
+
+## On-prem deployment preparation — 2026-12-04
+
+- Production behavior is opt-in through `config.settings.prod`; local/test defaults remain intact. Required HTTPS origins/cookies, explicit email delivery and certificate-verifying PostgreSQL configuration reject unsafe startup settings. Optional secret-file readers validate content at process startup; the operator still supplies mounts, permissions and rotation.
+- `/health/` remains liveness. `/ready/` is an unauthenticated private-network DB `SELECT 1` probe with generic 200/503 responses and no-store caching. It does not validate schema currency or external dependencies.
+- Docker targets separate root development bind mounts from non-root backend production. The frontend's opt-in `onprem` target retains the existing default staging target; direct-ingress client identity and platform ingress require different proxy trust contracts.
+- The manual bundle remains an HTTP rehearsal on cached images. New-empty-database role SQL, operations guidance and source changes are preparation; fresh images, final Compose, mounted secrets/TLS and existing-data transition remain deliberate release gates. See [production operations](../deploy/production/OPERATIONS.md).

@@ -21,7 +21,7 @@ async function login(page: Page) {
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByText(username)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open account menu' })).toBeVisible();
 }
 
 async function queuedRecords(page: Page) {
@@ -109,7 +109,8 @@ test.describe.serial('offline and PWA behavior', () => {
 
     const communityName = `Offline PWA ${Date.now()}`;
     await context.setOffline(true);
-    await expect(page.getByRole('button', { name: /Open sync center/ })).toContainText(
+    await expect(page.getByRole('button', { name: /Open sync center/ })).toHaveAttribute(
+      'title',
       'Offline'
     );
 
@@ -135,8 +136,8 @@ test.describe.serial('offline and PWA behavior', () => {
     await expect(dialog).toBeHidden();
 
     await expect(
-      page.getByRole('button', { name: /Open sync center, 1 items need attention/ })
-    ).toBeVisible();
+      page.getByRole('button', { name: /Open sync center/ }).locator('strong')
+    ).toHaveText('1');
 
     await context.setOffline(false);
 

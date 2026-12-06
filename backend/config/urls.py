@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.db import Error, connection
 from django.http import JsonResponse
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
@@ -49,6 +50,19 @@ from apps.resources.views import (
 
 def health_check(_request):
     return JsonResponse({"status": "ok"})
+
+
+def readiness_check(_request):
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+    except Error:
+        response = JsonResponse({"status": "unavailable"}, status=503)
+    else:
+        response = JsonResponse({"status": "ready"})
+    response["Cache-Control"] = "no-store"
+    return response
 
 
 router = DefaultRouter()
@@ -105,6 +119,7 @@ router.register(
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("health/", health_check, name="health-check"),
+    path("ready/", readiness_check, name="readiness-check"),
     path("api/v1/auth/login/", LoginView.as_view(), name="auth-login"),
     path("api/v1/auth/csrf/", CsrfTokenView.as_view(), name="auth-csrf"),
     path("api/v1/auth/logout/", LogoutView.as_view(), name="auth-logout"),

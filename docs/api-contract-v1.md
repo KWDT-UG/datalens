@@ -542,3 +542,11 @@ serializers used by the public API. Approval-gated changes return
 `status=pending_approval` in the accepted list, with the approval request
 included. Replaying the same approval-gated `client_mutation_id` returns the
 existing request.
+
+
+## Operational probes
+
+These routes are outside `/api/v1/` and require no authentication. Keep them on the intended private probe path.
+
+- `GET /health/`: existing liveness response, HTTP 200 with `{"status":"ok"}`.
+- `GET /ready/`: database `SELECT 1`; HTTP 200 with `{"status":"ready"}` or HTTP 503 with `{"status":"unavailable"}` on database errors. Responses use `Cache-Control: no-store` and omit diagnostics. Readiness does not check migrations or email. Both exact paths bypass production HTTPS redirects while Host validation remains active.

@@ -1,0 +1,211 @@
+name: Release Images
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+# Serialize retries for the same tag without cancelling an in-flight publication.
+concurrency:
+  group: release-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-metadata:
+    name: Validate release tag
+    runs-on: ubuntu-latest
+    if: github.event.created
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      namespace: ${{ steps.release.outputs.namespace }}
+    steps:
+      - name: Validate image tag and registry namespace
+        id: release
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          # Preserve the exact Git tag; do not silently normalize colliding tags.
+          if [[ ! "$RELEASE_TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]; then
+            echo "Release tags must also be valid Docker tags (for example v1.0.0)." >&2
+            exit 1
+          fi
+          echo "version=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "namespace=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+  backend-checks:
+    name: Backend checks
+    runs-on: ubuntu-latest
+    needs: release-metadata
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements/*.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements/dev.txt
+
+      - name: Run Django system checks
+        run: python manage.py check --settings=config.settings.test
+
+      - name: Run backend tests
+        run: python manage.py test --settings=config.settings.test
+
+  frontend-checks:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    needs: release-metadata
+    env:
+      NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Type-check frontend
+        run: npm run lint
+
+      - name: Run frontend tests
+        run: npm run test:run
+
+      - name: Build PWA
+        timeout-minutes: 10
+        run: npm run build
+
+      - name: Verify PWA artifacts
+        timeout-minutes: 2
+        run: npm run pwa:verify
+
+  publish:
+    name: Publish ${{ matrix.component }}
+    runs-on: ubuntu-latest
+    needs: [release-metadata, backend-checks, frontend-checks]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: backend
+            target: production
+          - component: frontend
+            target: onprem
+    env:
+      IMAGE: ghcr.io/${{ needs.release-metadata.outputs.namespace }}/datalens-${{ matrix.component }}
+      VERSION: ${{ needs.release-metadata.outputs.version }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push versioned image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.component }}
+          file: ./${{ matrix.component }}/Dockerfile
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+          cache-from: type=gha,scope=release-${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=release-${{ matrix.component }}
+          provenance: true
+          sbom: true
+
+      - name: Scan published image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+
+      - name: Smoke-test backend image
+        if: matrix.component == 'backend'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        shell: bash
+        run: |
+          image="$IMAGE@$DIGEST"
+          docker pull "$image"
+          docker run --rm --entrypoint python "$image" -c             'import os; assert os.getuid() == 10001; assert os.environ["DJANGO_SETTINGS_MODULE"] == "config.settings.prod"'
+          if docker run --rm "$image" > /dev/null 2>&1; then
+            echo "Backend accepted missing required production settings" >&2
+            exit 1
+          fi
+
+      - name: Smoke-test frontend image
+        if: matrix.component == 'frontend'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        shell: bash
+        run: |
+          image="$IMAGE@$DIGEST"
+          docker pull "$image"
+          user="$(docker image inspect --format '{{.Config.User}}' "$image")"
+          test -n "$user" && test "$user" != 0 && test "$user" != root
+          name="datalens-release-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker run -d --rm --name "$name" --network host "$image"
+          trap 'docker rm -f "$name" > /dev/null 2>&1 || true' EXIT
+          ready=0
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+
+      - name: Record published image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        shell: bash
+        run: |
+          {
+            echo "### $IMAGE:$VERSION"
+            echo "- Source: $GITHUB_SHA"
+            echo "- Target: ${{ matrix.target }} (linux/amd64)"
+            echo "- Compose reference: \`$IMAGE:$VERSION@$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,8 @@
+secrets/
+keys/
+backups/
+*.pem
+*.key
+*.p12
+*.dump
+*.backup

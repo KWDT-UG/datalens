@@ -414,7 +414,6 @@ class PasswordResetRequestView(APIView):
                 logger.warning(
                     "Password reset email could not be delivered for user_id=%s.",
                     user.id,
-                    exc_info=True,
                 )
 
         return password_reset_success_response()
