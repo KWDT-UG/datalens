@@ -7,7 +7,7 @@ from importlib import import_module
 from django.conf import settings
 from django.core.mail import send_mail
 
-logger = logging.getLogger(__name__)
+from .logging import log_event
 
 
 class EmailDeliveryError(Exception):
@@ -26,8 +26,8 @@ def send_transactional_email(*, subject, message, recipient_list, html_message=N
                 html_message=html_message,
             )
         except Exception:
-            logger.warning(
-                "Configured Django email backend rejected a transactional email."
+            log_event(
+                "email.delivery.failed", level=logging.WARNING, logger_name=__name__
             )
             raise EmailDeliveryError(
                 "The configured email backend rejected the email."
@@ -35,12 +35,14 @@ def send_transactional_email(*, subject, message, recipient_list, html_message=N
         return
 
     if settings.MAILTRAP_USE_SANDBOX and not settings.MAILTRAP_INBOX_ID:
+        log_event("email.delivery.failed", level=logging.WARNING, logger_name=__name__)
         raise EmailDeliveryError(
             "MAILTRAP_INBOX_ID is required when MAILTRAP_USE_SANDBOX is enabled."
         )
 
     sender_name, sender_email = parseaddr(settings.DEFAULT_FROM_EMAIL)
     if not sender_email:
+        log_event("email.delivery.failed", level=logging.WARNING, logger_name=__name__)
         raise EmailDeliveryError(
             "DJANGO_DEFAULT_FROM_EMAIL must contain a valid sender email address."
         )
@@ -65,11 +67,9 @@ def send_transactional_email(*, subject, message, recipient_list, html_message=N
         email = mailtrap.Mail(**mail_kwargs)
         result = client.send(email)
     except Exception:
-        logger.warning("Mailtrap rejected a transactional email.")
+        log_event("email.delivery.failed", level=logging.WARNING, logger_name=__name__)
         raise EmailDeliveryError("Mailtrap could not accept the email.") from None
 
     if isinstance(result, dict) and not result.get("success", False):
-        logger.warning(
-            "Mailtrap returned an unsuccessful transactional-email response."
-        )
+        log_event("email.delivery.failed", level=logging.WARNING, logger_name=__name__)
         raise EmailDeliveryError("Mailtrap could not accept the email.")

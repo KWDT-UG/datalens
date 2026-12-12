@@ -1,4 +1,13 @@
+import logging
+
+from rest_framework.exceptions import (
+    AuthenticationFailed,
+    NotAuthenticated,
+    PermissionDenied,
+)
 from rest_framework.views import exception_handler as drf_exception_handler
+
+from .logging import log_event
 
 
 def _flatten_error_details(detail, attr=None):
@@ -25,6 +34,10 @@ def _flatten_error_details(detail, attr=None):
 
 
 def api_exception_handler(exc, context):
+    if isinstance(exc, (AuthenticationFailed, NotAuthenticated)):
+        log_event("auth.authentication.failed", level=logging.WARNING)
+    elif isinstance(exc, PermissionDenied):
+        log_event("auth.authorization.denied", level=logging.WARNING)
     response = drf_exception_handler(exc, context)
     if response is None:
         return None

@@ -16,3 +16,11 @@ Keep presentation logic separate from domain/data logic when practical. Coordina
 ## Continuous improvement
 
 When reviews, visual checks, accessibility checks, or production feedback expose a recurring UI failure, capture the example, affected pattern, and evidence in project documentation. Prefer improving a shared component or automated check when appropriate. Update this skill only for repeatable guidance, validate it against representative states and viewports, and do not generalize from a single aesthetic preference.
+
+## Operator visibility claims
+
+When verifying a logging or troubleshooting UI, record the endpoint, authentication
+state, time window and query, then observe the expected synthetic event and its
+useful fields in the rendered UI. Ingestion API results or HTML reachability alone
+support only those narrower claims. For an empty view, check filtering, time range
+and permissions before concluding that ingestion failed or that the UI works.

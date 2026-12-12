@@ -70,3 +70,59 @@ jobs:
       - name: Verify PWA artifacts
         timeout-minutes: 2
         run: npm run pwa:verify
+
+  logging-runtime:
+    name: Logging runtime and Compose checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install runtime test dependencies
+        run: |
+          python -m pip install -r backend/requirements/dev.txt
+          sudo apt-get update
+          sudo apt-get install -y nginx
+      - name: Verify real server logs and production Compose merges
+        env:
+          DATALENS_LOCAL_GUNICORN_TEST: '1'
+          DATALENS_LOCAL_NGINX_TEST: '1'
+          DATALENS_LOG_SAMPLE_DIR: ${{ runner.temp }}/logging-samples
+          TZ: UTC
+        run: |
+          python -m unittest discover -s tests/deployment -p 'test_logging_*.py' -v
+          python -m unittest discover -s tests/deployment -p 'test_vector_activation.py' -v
+      - name: Verify route catalogue and Vector policy
+        env:
+          PYTHONPATH: backend
+          DJANGO_SETTINGS_MODULE: config.settings.test
+        run: |
+          python deploy/logging/export_routes.py > "$RUNNER_TEMP/logging-routes.json"
+          diff -u deploy/logging/normalized-routes.json "$RUNNER_TEMP/logging-routes.json"
+          python deploy/logging/build_native_contract.py
+          git diff --exit-code -- deploy/logging/native/contract.json
+          python deploy/logging/build_policy.py
+          python deploy/logging/build_tests.py
+          docker run --rm -v "$PWD/deploy/logging:/policy:ro" timberio/vector:0.63.0-debian validate --no-environment /policy/policy-tests.json
+          docker run --rm -v "$PWD/deploy/logging:/policy:ro" timberio/vector:0.63.0-debian test /policy/policy-tests.json
+      - name: Retain sanitized runtime samples
+        uses: actions/upload-artifact@v4
+        with:
+          name: logging-runtime-samples
+          path: ${{ runner.temp }}/logging-samples
+
+  native-source-privacy:
+    name: Native stream privacy and process lifecycle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: deploy/logging/native/go.mod
+      - name: Run adversarial stream and lifecycle tests
+        working-directory: deploy/logging/native
+        run: |
+          go test -race -count=1 ./...
+          go vet ./...

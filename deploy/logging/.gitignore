@@ -1,0 +1,3 @@
+# Reproducible output; generate from build_policy.py and build_tests.py.
+/policy-tests.json
+/structured-sanitize.rendered.vrl

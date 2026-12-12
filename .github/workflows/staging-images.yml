@@ -14,6 +14,25 @@ env:
   RAILWAY_FRONTEND_SERVICE: ${{ vars.RAILWAY_FRONTEND_SERVICE }}
 
 jobs:
+  native-source-checks:
+    name: Native source privacy checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: deploy/logging/native/go.mod
+      - name: Verify public contract snapshot
+        run: |
+          python3 deploy/logging/build_native_contract.py
+          git diff --exit-code -- deploy/logging/native/contract.json
+      - name: Verify stream privacy and lifecycle
+        working-directory: deploy/logging/native
+        run: |
+          go test -race -count=1 ./...
+          go vet ./...
+
   backend-checks:
     name: Backend checks
     runs-on: ubuntu-latest
@@ -84,6 +103,7 @@ jobs:
     needs:
       - backend-checks
       - frontend-checks
+      - native-source-checks
     if: github.ref == 'refs/heads/main'
 
     steps:
@@ -128,17 +148,57 @@ jobs:
             org.opencontainers.image.title=KWDT Data Lens backend
             org.opencontainers.image.description=KWDT Data Lens backend staging image
 
+      - name: Build candidate for source privacy checks
+        id: candidate
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          build-args: |
+            APP_VERSION=sha-${{ github.sha }}
+            DATALENS_ENVIRONMENT=staging
+          build-contexts: |
+            native_logging=./deploy/logging/native
+          push: false
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          provenance: false
+          sbom: false
+
+      - name: Verify candidate native output before publication
+        id: verified_candidate
+        run: |
+          candidate="$(docker image inspect --format '{{.Id}}' "${DOCKER_IMAGE_REPOSITORY}:backend-staging")"
+          python3 tests/deployment/native_image_probe.py backend "$candidate"
+          echo "image_id=$candidate" >> "$GITHUB_OUTPUT"
+
       - name: Build and push backend image
         id: build
         uses: docker/build-push-action@v6
         with:
           context: ./backend
           file: ./backend/Dockerfile
+          build-args: |
+            APP_VERSION=sha-${{ github.sha }}
+            DATALENS_ENVIRONMENT=staging
+          build-contexts: |
+            native_logging=./deploy/logging/native
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
+
+      - name: Verify published image matches tested candidate
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="${DOCKER_IMAGE_REPOSITORY}@$DIGEST"
+          docker pull "$image"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = '${{ steps.verified_candidate.outputs.image_id }}'
+          python3 tests/deployment/native_image_probe.py backend "$image"
 
       - name: Summarize published image
         run: |
@@ -199,18 +259,59 @@ jobs:
             org.opencontainers.image.title=KWDT Data Lens frontend
             org.opencontainers.image.description=KWDT Data Lens frontend staging image
 
+      - name: Build candidate for source privacy checks
+        id: candidate
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          build-args: |
+            APP_VERSION=sha-${{ github.sha }}
+            DATALENS_ENVIRONMENT=staging
+          target: production
+          build-contexts: |
+            native_logging=./deploy/logging/native
+          push: false
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=frontend
+          provenance: false
+          sbom: false
+
+      - name: Verify candidate native output before publication
+        id: verified_candidate
+        run: |
+          candidate="$(docker image inspect --format '{{.Id}}' "${DOCKER_IMAGE_REPOSITORY}:frontend-staging")"
+          python3 tests/deployment/native_image_probe.py frontend "$candidate"
+          echo "image_id=$candidate" >> "$GITHUB_OUTPUT"
+
       - name: Build and push frontend image
         id: build
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
+          build-args: |
+            APP_VERSION=sha-${{ github.sha }}
+            DATALENS_ENVIRONMENT=staging
           target: production
+          build-contexts: |
+            native_logging=./deploy/logging/native
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Verify published image matches tested candidate
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          image="${DOCKER_IMAGE_REPOSITORY}@$DIGEST"
+          docker pull "$image"
+          test "$(docker image inspect --format '{{.Id}}' "$image")" = '${{ steps.verified_candidate.outputs.image_id }}'
+          python3 tests/deployment/native_image_probe.py frontend "$image"
 
       - name: Summarize published image
         run: |

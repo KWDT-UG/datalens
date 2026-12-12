@@ -1,17 +1,15 @@
-import logging
 from html import escape
 from urllib.parse import urlencode
 
-from django.contrib.auth import authenticate
-from django.contrib.auth import get_user_model
+from django.conf import settings
+from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
-from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
+from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
-from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import serializers, status
 from rest_framework.authtoken.models import Token
@@ -29,8 +27,6 @@ from apps.common.permissions import (
     user_role_names,
 )
 
-
-logger = logging.getLogger(__name__)
 password_reset_token_generator = PasswordResetTokenGenerator()
 PASSWORD_RESET_GENERIC_MESSAGE = (
     "If an active account matches, password reset instructions will be sent."
@@ -78,7 +74,9 @@ class ProfileUpdateSerializer(serializers.Serializer):
     email = serializers.EmailField(required=False, allow_blank=True)
     first_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
     last_name = serializers.CharField(required=False, allow_blank=True, max_length=150)
-    position_title = serializers.CharField(required=False, allow_blank=True, max_length=160)
+    position_title = serializers.CharField(
+        required=False, allow_blank=True, max_length=160
+    )
     current_password = serializers.CharField(
         required=False,
         allow_blank=False,
@@ -377,7 +375,8 @@ def build_password_reset_html(reset_url):
         "Reset your password"
         "</a>"
         "</p>"
-        "<p>If the button does not work, copy and paste this link into your browser:</p>"
+        "<p>If the button does not work, copy and paste this link "
+        "into your browser:</p>"
         f'<p><a href="{escaped_url}">{escaped_url}</a></p>'
         "<p>If you did not request this, you can ignore this email.</p>"
     )
@@ -411,10 +410,8 @@ class PasswordResetRequestView(APIView):
                     html_message=build_password_reset_html(reset_url),
                 )
             except EmailDeliveryError:
-                logger.warning(
-                    "Password reset email could not be delivered for user_id=%s.",
-                    user.id,
-                )
+                # Delivery helper already emitted the safe operational event.
+                pass
 
         return password_reset_success_response()
 
