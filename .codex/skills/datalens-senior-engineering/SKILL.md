@@ -22,3 +22,17 @@ Escalate changes that alter system boundaries, durable data ownership, or archit
 ## Continuous improvement
 
 When implementation reveals a missed convention, recurring defect, or unnecessary step, capture the concrete evidence and impact in project documentation or the issue tracker. Propose the smallest reusable rule or automation. Update this skill only for repeatable, project-relevant lessons; validate the change with a realistic engineering task and avoid turning one incident or preference into a universal rule.
+
+## Operational change review
+
+For configuration activation, verify failures before and after replacement,
+including raised exceptions, hung commands and overlapping invocations. Preserve
+the previous usable configuration, bound external commands and report restoration
+and service recovery separately. Logging error handlers are part of the privacy
+boundary: test formatter/output failures without allowing a raw record fallback.
+
+Keep reusable implementation, regression fixtures and sanitized handovers in the
+repository. Leave credentials in approved protected secret storage. Keep necessary
+private runtime evidence and one-off execution artifacts in ignored operational
+notes; retain a sanitized durable summary of results and limitations without
+requiring those local files to use the code. Ignoring a path is not secret storage.

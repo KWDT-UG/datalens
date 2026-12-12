@@ -24,3 +24,23 @@ Do not run `up` on all services before role preparation. The runtime backend is 
 Only frontend ports are published. The database and backend are private Compose networks. Frontend replaces the release image's Nginx config with the TLS config in this bundle, and overwrites forwarded protocol headers at the ingress. This config must be tested with every candidate image. Keep the Compose file, TLS config, and digest references together as one reviewed release bundle.
 
 For a second stack on the existing test VM, set a unique `COMPOSE_PROJECT_NAME`, `HTTP_BIND=127.0.0.1`, `HTTP_PORT=8082`, `HTTPS_PORT=8443`, and an HTTPS URL including `:8443`. Use a certificate whose SAN covers the VM address or chosen DNS name. The HTTP redirect still targets default port 443, so do not use the HTTP listener as the browser entrypoint for this alternate-port rehearsal.
+
+## Structured logging
+
+Use the images and configuration from the same release. New frontend configs require
+`00-logging-metadata.conf`, baked into both frontend image targets; old frontend
+images are incompatible with this bundle. Production services (including the
+one-shot migration service) default to journald with stable `datalens-*` tags.
+The existing infrastructure-managed logging override remains compatible and must
+not be overwritten. Docker Compose 2.24.4+ is required for its `!override` tag.
+
+`python3 check.py` now includes the discovered logging override and migration
+profile and rejects mismatched drivers, tags or unsupported logging options.
+For an explicit custom merge use `python3 check.py --override /absolute/override.yml`
+(repeat in the same order as deployment). Use that same `-f` order for pull, run,
+and up. Changing a logging driver requires container recreation; a restart alone
+is insufficient. Do not run `down -v` or change database volumes.
+
+See [the logging handover](../../docs/logging/handover.md) for field types,
+sanitized samples, native-log privacy limitations, required Vector changes,
+release compatibility, verification, deployment and rollback.

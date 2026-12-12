@@ -35,3 +35,15 @@ Prioritize findings by user, data, security, and operational impact. For every i
 ## Self-learning and continuous improvement
 
 Learn from escaped defects, flaky tests, false positives, production telemetry, support reports, and release retrospectives. Record the failure mode, detection gap, impact, and proposed prevention in the project’s quality documentation or issue tracker. Prefer improving test data, oracles, observability, or automation over merely adding volume. Update this skill or its supporting references only for repeatable lessons; validate the change with a realistic adversarial implementation scenario and retain explicit residual-risk reporting.
+
+## Evidence across logging boundaries
+
+Match each assertion to its boundary: source emission, container/journal capture,
+collector output, stored query results and rendered operator UI. A marker absent
+downstream does not establish source exclusion. Probe native stderr and failure
+fallbacks with synthetic canaries as well as normal structured records. Distinguish
+a verified negative result from a query, authentication or transport failure.
+
+Record commit readiness separately from unmet deployment acceptance criteria.
+Trace guide requirements to tests, documented deferrals or explicit failed gates;
+passing functional checks do not waive a failed privacy criterion.

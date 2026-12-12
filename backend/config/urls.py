@@ -1,3 +1,5 @@
+import logging
+
 from django.contrib import admin
 from django.db import Error, connection
 from django.http import JsonResponse
@@ -14,6 +16,7 @@ from apps.common.admin_api import (
     AdminUserDetailView,
     AdminUserListCreateView,
 )
+from apps.common.admin_auth import LoggedAdminAuthenticationForm
 from apps.common.auth import (
     CsrfTokenView,
     LoginView,
@@ -24,6 +27,7 @@ from apps.common.auth import (
     PasswordResetTokenValidationView,
 )
 from apps.common.dashboard import DashboardView
+from apps.common.logging import log_event
 from apps.common.sync import SyncPullView, SyncPushView
 from apps.communities.views import CommunityViewSet
 from apps.groups.views import GroupActivityViewSet, GroupViewSet
@@ -57,7 +61,8 @@ def readiness_check(_request):
         with connection.cursor() as cursor:
             cursor.execute("SELECT 1")
             cursor.fetchone()
-    except Error:
+    except Error as exc:
+        log_event("database.connection.failed", level=logging.ERROR, error=exc)
         response = JsonResponse({"status": "unavailable"}, status=503)
     else:
         response = JsonResponse({"status": "ready"})
@@ -115,6 +120,8 @@ router.register("impact-records", ImpactRecordViewSet, basename="impact-record")
 router.register(
     "approval-requests", ApprovalRequestViewSet, basename="approval-request"
 )
+
+admin.site.login_form = LoggedAdminAuthenticationForm
 
 urlpatterns = [
     path("admin/", admin.site.urls),

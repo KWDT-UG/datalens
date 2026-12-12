@@ -34,3 +34,15 @@ Do not redesign the system for a local implementation problem. Coordinate with U
 ## Self-learning and continuous improvement
 
 Learn from ADR outcomes, incidents, migrations, reviews, and production evidence. When this skill produces a missed constraint, repeated rework, or an avoidable decision error, record the case in the relevant project documentation or issue tracker with the evidence, impact, and better rule. Treat feedback as a proposal, not an automatic instruction. Update this skill or its supporting references only when the lesson is repeatable, project-relevant, and narrowly stated; validate the change against a realistic adversarial architecture scenario and preserve user authority and existing ADRs.
+
+## Observability and deployment boundaries
+
+Separate the application event contract from collection transport, source identity,
+secret delivery, service lifecycle and sink adapters. Assess portability for each
+boundary; a portable JSON producer does not make host-specific activation portable.
+For independently managed configuration, document the authoritative generator,
+what regeneration overwrites, and how the separate policy is reapplied and verified.
+
+Identify where a privacy guarantee must hold. A downstream allowlist cannot repair
+sensitive data already emitted into a host journal; keep source-output gaps and
+any owner-approved exceptions explicit in architecture and release decisions.

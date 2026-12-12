@@ -1210,3 +1210,55 @@ Local verification on 2026-10-03:
 - `/health/` remains liveness. `/ready/` is an unauthenticated private-network DB `SELECT 1` probe with generic 200/503 responses and no-store caching. It does not validate schema currency or external dependencies.
 - Docker targets separate root development bind mounts from non-root backend production. The frontend's opt-in `onprem` target retains the existing default staging target; direct-ingress client identity and platform ingress require different proxy trust contracts.
 - The manual bundle remains an HTTP rehearsal on cached images. New-empty-database role SQL, operations guidance and source changes are preparation; fresh images, final Compose, mounted secrets/TLS and existing-data transition remain deliberate release gates. See [production operations](../deploy/production/OPERATIONS.md).
+
+## Structured operational logging (2026-12-11)
+
+Application logs use standard Python logging with a field allowlist, fixed messages,
+normalized routes and request-local correlation. No database schema changes or
+business audit replacements are involved. Gunicorn lifecycle logs use the same
+formatter, with access logging disabled. Nginx logs ingress events separately.
+Production Compose defaults to journald and remains compatible with the unchanged
+infrastructure installer. See [logging handover](logging/handover.md) for the schema,
+privacy exceptions, verification evidence and required Vector allowlist changes.
+
+Nginx reports native timing in seconds, including upstream retry sequences; Vector
+must convert the scalar request duration to milliseconds. Native Nginx/PostgreSQL
+error text cannot be guaranteed free of sensitive values with native configuration
+alone. Slow-query SQL diagnostics remain disabled. These limitations require
+operational review before full production logging acceptance.
+
+
+### Ubuntu VM logging verification (2026-12-11)
+
+The dedicated `datalens-prod-test` fixture passed 34 functional container checks
+using the hardened PostgreSQL 18.7 image, production TLS/roles/migrations, Nginx
+1.28.3, current logging source, worker faults, database recovery and actual Docker
+journald transport. All 198 backend tests passed inside the backend image.
+Normal Dockerfile builds were blocked by registry DNS; offline source overlays on
+cached release images were used and are explicitly not release-build acceptance.
+
+Synthetic sensitive values appeared in native Nginx/PostgreSQL/Gunicorn journal
+output. The source-privacy gate is therefore not met. See the local-only VM results in ignored `notes/logging/vm-2026-12-11`
+and [privacy review](logging/native-output-review.md). Existing operator containers
+and data were preserved; installer and Vector remained unchanged.
+
+The probe waits for Docker's TCP health status, avoiding PostgreSQL's temporary
+initdb socket server, and accepts either 502 refusal or 504 timeout for a stopped
+upstream. These are documented test-oracle corrections, not application changes.
+
+
+### Active test-VM structured logging and data follow-up (2026-12-11)
+
+The authorized follow-up updated the active Vector allowlist, made the installed
+base journald setting durable, and recreated backend/frontend with the tested
+logging build on datalens-prod-test. PostgreSQL and its volume, .env, the installer
+and installer-managed logging override were preserved. A namespaced synthetic
+seed added communities/groups/members plus related institutions, participation,
+resources and impacts. No existing passwords were reset or records deleted.
+
+Vector validation/23 tests, activation tests, seed idempotence/collision checks and
+HTTP workflows passed. The rendered VMUI showed paired Nginx/Django events sharing
+a request ID with normalized routes/status/timing, and no sensitive canary.
+See [the follow-up handover](logging/structured-logging-followup.md) for actual
+counts, rollback paths and configuration merge order. Source-side native journal
+privacy and normal release image build gates remain separate requirements.
