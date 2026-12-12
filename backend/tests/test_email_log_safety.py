@@ -74,3 +74,20 @@ class EmailLogSafetyTests(TestCase):
             self.assertNotIn(marker, output)
         for record in captured.records:
             self.assertIsNone(record.exc_info)
+
+    @override_settings(
+        MAILTRAP_API_KEY="synthetic-key",
+        MAILTRAP_USE_SANDBOX=True,
+        MAILTRAP_INBOX_ID="",
+    )
+    def test_early_configuration_failure_is_logged_once(self):
+        with self.assertLogs("apps.common.email", level="WARNING") as captured:
+            with self.assertRaises(EmailDeliveryError):
+                send_transactional_email(
+                    subject="fixture",
+                    message="never-log-me",
+                    recipient_list=[SENSITIVE_MARKERS[1]],
+                )
+        self.assertEqual(len(captured.records), 1)
+        self.assertEqual(captured.records[0].event, "email.delivery.failed")
+        self.assertNotIn("never-log-me", str(captured.output))

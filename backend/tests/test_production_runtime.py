@@ -385,6 +385,8 @@ class BackendProcessTests(TestCase):
                         self.assertEqual(
                             ready["args"],
                             [
+                                "--config",
+                                "python:config.gunicorn",
                                 "config.wsgi:application",
                                 "--bind",
                                 "[::]:" + (port or "8000"),

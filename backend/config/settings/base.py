@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+from apps.common.logging import logging_config
+
 BASE_DIR = Path(__file__).resolve().parents[2]
 ROOT_DIR = BASE_DIR.parent
 
@@ -45,6 +47,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "apps.common.middleware.RequestLoggingMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -87,7 +90,10 @@ DATABASES = {
 
 AUTH_PASSWORD_VALIDATORS = [
     {
-        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
+        "NAME": (
+            "django.contrib.auth.password_validation."
+            "UserAttributeSimilarityValidator"
+        ),
     },
     {
         "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
@@ -175,3 +181,8 @@ MAILTRAP_API_KEY = os.getenv("MAILTRAP_API_KEY", "")
 MAILTRAP_USE_SANDBOX = env_bool("MAILTRAP_USE_SANDBOX", True)
 MAILTRAP_INBOX_ID = os.getenv("MAILTRAP_INBOX_ID", "")
 FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", "http://localhost:5173")
+
+# Explicit trust is enabled only for an ingress-isolated production backend.
+DATALENS_TRUST_REQUEST_ID = env_bool("DATALENS_TRUST_REQUEST_ID", False)
+
+LOGGING = logging_config()

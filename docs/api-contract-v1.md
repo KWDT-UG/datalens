@@ -550,3 +550,11 @@ These routes are outside `/api/v1/` and require no authentication. Keep them on 
 
 - `GET /health/`: existing liveness response, HTTP 200 with `{"status":"ok"}`.
 - `GET /ready/`: database `SELECT 1`; HTTP 200 with `{"status":"ready"}` or HTTP 503 with `{"status":"unavailable"}` on database errors. Responses use `Cache-Control: no-store` and omit diagnostics. Readiness does not check migrations or email. Both exact paths bypass production HTTPS redirects while Host validation remains active.
+
+## Operational request correlation
+
+HTTP responses include `X-Request-ID`. The trusted Nginx ingress generates a fresh
+32-character lowercase hexadecimal identifier, replaces client-supplied IDs,
+forwards it to Django, and owns the external response header. Direct Django
+requests get a newly generated ID unless explicit ingress trust is configured.
+This adds a response header; response payloads and business audit records are unchanged.

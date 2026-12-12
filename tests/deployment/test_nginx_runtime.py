@@ -53,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
   body=self.rfile.read(int(self.headers.get('Content-Length',0))).decode()
   self.send_response(404 if self.path.startswith('/api/does-not-exist') else 200)
   self.send_header('Content-Type','application/json');self.end_headers()
-  self.wfile.write(json.dumps({'status':'ok','marker':os.getenv('MARKER'),'path':self.path,'method':self.command,'host':self.headers.get('Host'),'proto':self.headers.get('X-Forwarded-Proto'),'xff':self.headers.get('X-Forwarded-For'),'body':body}).encode())
+  self.wfile.write(json.dumps({'status':'ok','marker':os.getenv('MARKER'),'path':self.path,'method':self.command,'host':self.headers.get('Host'),'proto':self.headers.get('X-Forwarded-Proto'),'xff':self.headers.get('X-Forwarded-For'),'edge':self.headers.get('X-Fixture-Edge'),'body':body}).encode())
 HTTPServer(('0.0.0.0',8000),Handler).serve_forever()
 """
 def backend(name,marker,ip=None,reserve=False):
@@ -98,7 +98,13 @@ socketserver.UDPServer(('0.0.0.0',53),DNS).serve_forever()
   dns_ip=docker('inspect','--format','{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}',dns)
   resolv=root/'resolv.conf';resolv.write_text('nameserver '+dns_ip+'\n');resolv.chmod(0o644)
  with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
- cfg=root/'default.conf';cfg.write_text(payload['config']);cfg.chmod(0o644)
+ cfg=root/'default.conf'
+ config=payload['config']
+ # These pinned test images predate baked metadata; inject fixture-only maps.
+ if '$datalens_version' in config:
+  config='map $host $datalens_version { default "vm-fixture"; }\nmap $host $datalens_environment { default test; }\n'+config
+ config=config.replace('proxy_set_header X-Real-IP $remote_addr;', 'proxy_set_header X-Real-IP $remote_addr;\n    proxy_set_header X-Fixture-Edge $remote_addr;')
+ cfg.write_text(config);cfg.chmod(0o644)
  front=prefix+'-frontend';containers.append(front)
  target='/etc/nginx/templates/default.conf.template' if payload['template'] else '/etc/nginx/conf.d/default.conf'
  front_args=['run','-d','--pull','never','--name',front,'--network',network,'--label','io.kwdt.fixture='+prefix,'-p','127.0.0.1:'+str(port)+':'+str(payload['port']),'-e','BACKEND_UPSTREAM='+upstream,'-e','NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1','--mount','type=bind,src='+str(cfg)+',dst='+target+',readonly']
@@ -114,9 +120,7 @@ socketserver.UDPServer(('0.0.0.0',53),DNS).serve_forever()
  expected_host='localhost:'+str(port) if payload.get('direct_ingress') else upstream.removeprefix('http://')
  check('configured_host_and_scheme_preserved',echo and echo['host']==expected_host and echo['proto']=='http')
  if payload.get('direct_ingress'):
-  lines=[line for line in docker('logs',front).splitlines() if '"POST /api/v1/probe HTTP/' in line]
-  edge=lines[-1].split()[0] if lines else None
-  check('forwarded_client_identity_not_spoofable',echo and echo.get('xff')==edge and 'untrusted-spoof' not in str(echo.get('xff')))
+  check('forwarded_client_identity_not_spoofable',echo and echo.get('xff')==echo.get('edge') and echo.get('edge') and 'untrusted-spoof' not in str(echo.get('xff')))
  status,_,raw=request('/api/does-not-exist');check('missing_api_no_spa',status==404 and raw!=index)
  marker='synthetic-token-must-not-appear-in-access-log'
  request('/reset-password?token='+marker)

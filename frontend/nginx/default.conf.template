@@ -1,13 +1,45 @@
-# Keep URI query strings and Referer out of access logs: reset/invitation tokens use queries.
-log_format datalens_safe '$remote_addr [$time_local] "$request_method $uri $server_protocol" $status $body_bytes_sent';
+# Route categories never contain request values.
+map $uri $datalens_route {
+    default frontend;
+    ~^/api(?:/|$) api;
+    ~^/health/?$ health;
+    ~^/ready/?$ ready;
+    ~^/(assets|static)/ static;
+    ~*\.(js|mjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|eot|json|webmanifest|txt|xml|wasm)$ static;
+}
+map "$datalens_route:$status" $datalens_log_request {
+    default 1;
+    ~^(health|ready|static):[23] 0;
+}
+map $status $datalens_level { default INFO; ~^4 WARNING; ~^5 ERROR; }
+map $request_method $datalens_method {
+    default OTHER;
+    ~^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE|CONNECT)$ $request_method;
+}
+log_format datalens_safe escape=json
+    '{"schema_version":1,"timestamp":"$time_iso8601","level":"$datalens_level",'
+    '"service":"frontend","component":"nginx","environment":"$datalens_environment",'
+    '"version":"$datalens_version","event":"http.ingress.completed",'
+    '"message":"Ingress request completed.","request_id":"$request_id",'
+    '"method":"$datalens_method","route":"$datalens_route","status_code":$status,'
+    '"duration_seconds":$request_time,"upstream_status":"$upstream_status",'
+    '"upstream_duration_seconds":"$upstream_response_time"}';
+# Native error messages have a separate documented privacy limitation.
+error_log /dev/stderr warn;
 
 server {
     listen 80;
     server_name _;
     server_tokens off;
+    log_not_found off;
     root /usr/share/nginx/html;
     index index.html;
-    access_log /var/log/nginx/access.log datalens_safe;
+    access_log /dev/stdout datalens_safe if=$datalens_log_request;
+    port_in_redirect off;
+    absolute_redirect off;
+    add_header X-Request-ID $request_id always;
+    proxy_hide_header X-Request-ID;
+    proxy_set_header X-Request-ID $request_id;
     add_header Referrer-Policy no-referrer always;
     add_header X-Content-Type-Options nosniff always;
 
@@ -27,6 +59,8 @@ server {
         # No URI component: preserve the complete original API path/query and request body.
         proxy_pass $datalens_backend;
     }
+    location = /health { return 308 /health/; }
+    location = /ready { return 308 /ready/; }
     location = /health/ { proxy_pass $datalens_backend; }
     location = /ready/ { proxy_pass $datalens_backend; }
 

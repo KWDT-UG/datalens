@@ -52,6 +52,8 @@ services:
     build:
       context: ./frontend
       target: production
+      additional_contexts:
+        native_logging: ./deploy/logging/native
     environment:
       BACKEND_UPSTREAM: ${BACKEND_UPSTREAM:-http://backend:8000}
     profiles:
