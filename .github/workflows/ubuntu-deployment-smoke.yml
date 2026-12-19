@@ -1,0 +1,102 @@
+name: Ubuntu deployment smoke test
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ubuntu-deployment-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SMOKE_DIR: ${{ runner.temp }}/datalens-smoke
+      SMOKE_PROJECT: datalens-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and load images locally
+        shell: bash
+        run: |
+          build_image() {
+            docker buildx build --platform linux/amd64 --load \
+              --target production --build-context native_logging=./deploy/logging/native \
+              --build-arg "APP_VERSION=sha-$GITHUB_SHA" \
+              --tag "datalens-smoke-$1:$GITHUB_SHA" "$2"
+          }
+
+          build_image backend ./backend
+          build_image frontend ./frontend
+          build_image postgres ./deploy/production/postgres
+      - name: Prepare disposable Ubuntu test configuration
+        shell: bash
+        run: |
+          mkdir -p "$SMOKE_DIR"
+          cp deploy/onprem-test/{docker-compose.yml,nginx.conf,start.sh,start.py,validate.py,probe.py} "$SMOKE_DIR/"
+          umask 077
+          db_password="$(openssl rand -hex 24)"
+          django_key="$(openssl rand -hex 32)"
+          echo "::add-mask::$db_password"
+          echo "::add-mask::$django_key"
+          cat > "$SMOKE_DIR/.env" <<EOF
+          DEPLOYMENT_MODE=http-test
+          COMPOSE_PROJECT_NAME=$SMOKE_PROJECT
+          FRONTEND_IMAGE=datalens-smoke-frontend:$GITHUB_SHA
+          BACKEND_IMAGE=datalens-smoke-backend:$GITHUB_SHA
+          POSTGRES_IMAGE=datalens-smoke-postgres:$GITHUB_SHA
+          FRONTEND_BIND=127.0.0.1
+          FRONTEND_PORT=18080
+          FRONTEND_URL=http://127.0.0.1:18080
+          DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+          DJANGO_CSRF_TRUSTED_ORIGINS=http://127.0.0.1:18080
+          POSTGRES_DB=datalens
+          POSTGRES_USER=datalens
+          POSTGRES_PASSWORD=$db_password
+          DJANGO_SECRET_KEY=$django_key
+          DJANGO_DEBUG=false
+          DJANGO_SESSION_COOKIE_SECURE=false
+          DJANGO_CSRF_COOKIE_SECURE=false
+          DATALENS_AUTH_COOKIE_SECURE=false
+          DJANGO_SECURE_SSL_REDIRECT=false
+          EOF
+      - name: Start Compose stack and check migrations and readiness
+        shell: bash
+        run: |
+          "$SMOKE_DIR/start.sh" --check
+          "$SMOKE_DIR/start.sh"
+      - name: Verify the CSRF endpoint through Nginx
+        shell: bash
+        run: |
+          status="$(curl --silent --show-error --max-time 10 \
+            --output "$SMOKE_DIR/csrf.json" --write-out '%{http_code}' \
+            http://127.0.0.1:18080/api/v1/auth/csrf/)"
+          if [[ "$status" != 200 ]]; then
+            echo "Expected HTTP 200 from the proxied CSRF endpoint, got $status." >&2
+            exit 1
+          fi
+          python3 - "$SMOKE_DIR/csrf.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as response:
+              assert json.load(response)["meta"]["csrf_cookie"] == "set"
+          PY
+      - name: Report service status and remove the disposable stack
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f "$SMOKE_DIR/.env" ]]; then
+            cd "$SMOKE_DIR"
+            export DATALENS_DEPLOYMENT_DIRECTORY="$PWD"
+            docker compose ps --all || true
+            docker compose down --volumes --remove-orphans
+          fi

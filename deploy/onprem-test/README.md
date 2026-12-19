@@ -2,6 +2,16 @@
 
 This bundle starts the existing frontend, Django backend and PostgreSQL images without a source checkout or build on Ubuntu. **It is an explicit HTTP test deployment, not production sign-off.** Email delivery is disabled. Secret files, least-privilege DB roles, non-root app images, HTTPS and other image changes remain hardening work.
 
+## Automated clean-install check
+
+The [Ubuntu deployment smoke workflow](../../.github/workflows/ubuntu-deployment-smoke.yml)
+runs on pushes to `main`, nightly at 03:23 UTC, and on demand. It builds the
+backend, port-80 frontend, and PostgreSQL images directly on a fresh runner,
+then uses this bundle to test migrations, database access, frontend health, and
+the proxied CSRF endpoint. It uses a disposable database and loopback-only
+HTTP. The production HTTPS bundle and existing-data upgrades require a separate
+rehearsal.
+
 ## Transfer the bundle without cloning the repository
 
 On a development machine with the repository, package only this directory. The
