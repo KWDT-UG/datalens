@@ -75,7 +75,7 @@ the preference available in cached/offline PWA sessions. The manifest remains
 intentionally static; the runtime browser theme color changes with the selected
 palette.
 
-## 2026-06-19 Railway Invitation Links
+## 2026-06-19 Hosted Invitation Links
 
 Issue: staging invitations were generating
 `http://localhost:5173/accept-invite?...` links because the backend builds
@@ -84,8 +84,8 @@ invite URLs from `FRONTEND_APP_URL`, whose local default is the Vite dev server.
 Update: the invitation endpoint now uses the configured `FRONTEND_APP_URL` when
 it is non-local. If it is still local but the admin request has a non-local
 browser `Origin`, the endpoint uses that origin for the generated invite link.
-Railway should still set `FRONTEND_APP_URL` on the backend service to the public
-frontend domain.
+Hosted deployments should set `FRONTEND_APP_URL` to the browser-facing
+frontend URL.
 
 ## 2026-06-08 Browser Offline And PWA Verification
 
@@ -298,55 +298,6 @@ are `admin` / `adm!n@pass123` and can be overridden with the
 reset on each demo seed to keep local UI testing frictionless; the command
 must not be used to provision shared or production environments.
 
-## 2026-05-31 Staging Image Workflow
-
-Assumption: staging should deploy from GitHub Actions-built Docker images after
-merges to `main`, while production remains a manual Docker-image promotion
-flow. The workflow publishes moving staging tags for Railway staging and
-immutable commit-SHA tags for rollback/promotion.
-
-Published image tags use the existing Docker Hub repository:
-
-- `dmjx/datalens:backend-staging`
-- `dmjx/datalens:frontend-staging`
-- `dmjx/datalens:backend-sha-<git-sha>`
-- `dmjx/datalens:frontend-sha-<git-sha>`
-
-Assumption: Docker image digests are recorded in the GitHub Actions job summary
-after each push. Production can use either the immutable commit-SHA tag or the
-reported digest for a stricter manual promotion.
-
-Update: The workflow reads the image repository from the GitHub repository
-variable `DOCKER_IMAGE_REPOSITORY`, falling back to the repository secret with
-the same name. A validation step fails early if neither value is configured.
-
-Update: Pull-request checks now live in `.github/workflows/ci.yml`, while
-`.github/workflows/staging-images.yml` only runs on pushes to `main` and manual
-dispatches. This prevents skipped image-publish jobs from appearing on pull
-requests.
-
-Update: Backend checks use Django's full test discovery as the single test gate.
-This keeps CI simpler and avoids running model/service-style unit tests twice.
-
-Update: The Docker Hub username is read from the GitHub repository variable
-`DOCKERHUB_USERNAME`, with the original `DOCKERHUB_USERNAME` secret kept as a
-fallback. The Docker Hub access token remains the `DOCKERHUB_TOKEN` repository
-secret and is passed to `docker/login-action` as the Docker login password. The
-workflow validates these values before attempting Docker Hub login so missing
-credentials fail with a clearer message.
-
-Assumption: Railway staging will use Docker image auto updates on the
-non-semantic `*-staging` tags rather than a Railway CLI redeploy step in GitHub
-Actions. This keeps Railway credentials out of the repository workflow and
-matches the staging-only automation goal.
-
-Update: The backend Docker image now has a production default command:
-`gunicorn config.wsgi:application --bind [::]:${PORT:-8000}`. Railway private
-networking recommends listening on `[::]` so service-to-service requests work
-across IPv4 and IPv6 private addresses. The frontend `BACKEND_UPSTREAM` should
-point at the backend service's Railway internal hostname and the same port the
-backend listens on.
-
 ## 2026-04-13 Backend Foundation
 
 Assumption: The request referenced
@@ -557,7 +508,7 @@ dataset: 2 communities, 5 groups, 13 members, 5 institutions, 3 committees,
 beneficiaries, status events, thematic links, and approval requests. The
 management-command test asserts a second run is idempotent.
 
-Update on 2026-07-13: `seed_staging_data` provides a Railway-safe version of
+Update on 2026-07-13: `seed_staging_data` provides a dry-run-first version of
 the demo domain seed. It defaults to dry-run, requires `--apply` to commit, does
 not create local admin/demo users or invitations, and uses create-only behavior
 for existing seed-keyed records so current remote data is preserved. This

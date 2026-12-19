@@ -54,7 +54,7 @@ No production restore may overwrite current writes by default. Use explicit main
 
 The [tagged GHCR workflow](RELEASE_IMAGES.md) prepares backend/frontend versioned images from pushed Git tags. Require both publishing jobs to succeed and record their digest-pinned references; it does not deploy or replace staging CI. Image scanning and final runtime acceptance remain separate gates.
 
-Bind frontend/backend digests, source revision, deployment configuration identity and migration expectations in an approved release manifest. Keep the database image/version outside automatic application updates. Existing staging CI publishes Docker Hub images and triggers Railway; it is not an approved on-prem production release channel.
+Bind frontend/backend digests, source revision, deployment configuration identity and migration expectations in an approved release manifest. Keep the database image/version outside automatic application updates.
 
 Reuse startup locks, ownership checks and bounded probes. Before changing services, confirm image availability/access, backup recovery evidence, migration classification, maintenance window and previous known-good release. Credentials and resolved configuration must stay out of release logs.
 

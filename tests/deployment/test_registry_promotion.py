@@ -1,4 +1,4 @@
-"""Test promotion recovery using a fake registry state."""
+"""Test release promotion using a fake registry state."""
 
 import importlib.util
 import subprocess
@@ -12,9 +12,7 @@ SPEC = importlib.util.spec_from_file_location("promote_images", SCRIPT)
 promotion = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(promotion)
 
-REPO = "dmjx/datalens"
-BACKEND = f"{REPO}:backend-staging"
-FRONTEND = f"{REPO}:frontend-staging"
+REPO = "ghcr.io/kwdt-ug/datalens-backend"
 OLD_BACKEND = "sha256:" + "a" * 64
 OLD_FRONTEND = "sha256:" + "b" * 64
 NEW_BACKEND = "sha256:" + "c" * 64
@@ -25,7 +23,7 @@ class RegistryPromotionTests(unittest.TestCase):
     def test_registry_network_failure_is_not_a_missing_tag(self):
         ref = f"{REPO}:missing"
         for stderr, missing in [
-            (f"ERROR: docker.io/{ref}: not found", True),
+            (f"ERROR: {ref}: not found", True),
             ("ERROR: manifest unknown", True),
             ("ERROR: 429 Too Many Requests", False),
             ("ERROR: timeout resolving registry host", False),
@@ -50,31 +48,6 @@ class RegistryPromotionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "overwrite immutable tags"):
                 promotion.promote_immutable(refs)
             copy.assert_not_called()
-
-    def test_promotion_keeps_both_verified_digests(self):
-        registry = {BACKEND: OLD_BACKEND, FRONTEND: OLD_FRONTEND}
-        with (
-            patch.object(promotion, "lookup", side_effect=registry.get),
-            patch.object(promotion, "copy_tag", side_effect=registry.__setitem__),
-        ):
-            promotion.promote_staging([(BACKEND, NEW_BACKEND), (FRONTEND, NEW_FRONTEND)])
-        self.assertEqual(registry, {BACKEND: NEW_BACKEND, FRONTEND: NEW_FRONTEND})
-
-    def test_partial_staging_write_restores_previous_pair(self):
-        registry = {BACKEND: OLD_BACKEND, FRONTEND: OLD_FRONTEND}
-
-        def write(ref, digest):
-            registry[ref] = digest
-            if ref == FRONTEND and digest == NEW_FRONTEND:
-                raise RuntimeError("client timed out after writing tag")
-
-        with (
-            patch.object(promotion, "lookup", side_effect=registry.get),
-            patch.object(promotion, "copy_tag", side_effect=write),
-        ):
-            with self.assertRaisesRegex(RuntimeError, "timed out"):
-                promotion.promote_staging([(BACKEND, NEW_BACKEND), (FRONTEND, NEW_FRONTEND)])
-        self.assertEqual(registry, {BACKEND: OLD_BACKEND, FRONTEND: OLD_FRONTEND})
 
     def test_index_requires_attestations_for_the_runnable_manifest(self):
         runnable = {"digest": OLD_BACKEND, "platform": {"os": "linux", "architecture": "amd64"}}

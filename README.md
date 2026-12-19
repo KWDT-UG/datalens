@@ -219,75 +219,12 @@ docs/      product handoff and implementation notes
 Makefile   local Docker Compose workflow commands
 ```
 
-## Staging Images
+## Ubuntu VM testing and release images
 
-Pull requests to `main` run the GitHub Actions workflow in
-`.github/workflows/ci.yml`. Merges to `main` run
-`.github/workflows/staging-images.yml`, which runs the full backend Django test
-suite and frontend checks first, then publishes Docker Hub images only after
-those checks pass.
-
-Required GitHub repository variable:
-
-```text
-DOCKERHUB_USERNAME
-```
-
-Required GitHub repository variable or secret:
-
-```text
-DOCKER_IMAGE_REPOSITORY=dmjx/datalens
-```
-
-Required GitHub repository secret:
-
-```text
-DOCKERHUB_TOKEN
-```
-
-`DOCKERHUB_TOKEN` should be a Docker Hub access token with permission to push to
-the configured image repository. The workflow passes this token to
-`docker/login-action` as the Docker login password.
-
-Published staging image references:
-
-```text
-dmjx/datalens:backend-staging
-dmjx/datalens:frontend-staging
-dmjx/datalens:backend-sha-<git-sha>
-dmjx/datalens:frontend-sha-<git-sha>
-```
-
-The staging workflow verifies and promotes both images before it deploys to Railway.
-Private production images are released to GHCR on supported version-tag pushes.
-See the [dual-registry runbook](docs/dual-registry-publishing.md) for setup, checks, and rollback.
-
-The backend image starts Gunicorn with:
-
-```bash
-gunicorn config.wsgi:application --bind [::]:${PORT:-8000}
-```
-
-On Railway, make sure the frontend service's `BACKEND_UPSTREAM` points to the
-backend service's internal hostname and the same port, for example:
-
-```text
-BACKEND_UPSTREAM=http://backend.railway.internal:8000
-```
-
-Also set the backend service's public frontend settings to the Railway frontend
-domain so generated invitation emails and CSRF-protected browser requests use
-the staging site rather than local development defaults:
-
-```text
-FRONTEND_APP_URL=https://<frontend-service>.up.railway.app
-DJANGO_CSRF_TRUSTED_ORIGINS=https://<frontend-service>.up.railway.app
-DJANGO_ALLOWED_HOSTS=<frontend-service>.up.railway.app,<backend-service>.railway.internal
-```
-
-If `FRONTEND_APP_URL` is accidentally left as `http://localhost:5173`, the
-invitation API falls back to the browser request origin for admin-created
-invitations. The explicit Railway variable is still the canonical setting.
+Use the [on-prem Ubuntu test bundle](deploy/onprem-test/README.md) for
+manual VM testing. For production-style rehearsal and private GHCR images,
+see the [tagged release guide](deploy/production/RELEASE_IMAGES.md). Normal
+branch CI runs repository checks. Version tags trigger GHCR publishing.
 
 ## Invitation email delivery
 

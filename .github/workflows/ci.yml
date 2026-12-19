@@ -12,72 +12,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Test immutable tags and staging recovery
+      - name: Test immutable release tags and attestation checks
         run: python3 -m unittest discover -s tests/deployment -p test_registry_promotion.py
 
   backend-checks:
     name: Backend checks
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: backend/requirements/*.txt
-
-      - name: Install backend dependencies
-        run: python -m pip install -r requirements/dev.txt
-
-      - name: Run Django system checks
-        run: python manage.py check --settings=config.settings.test
-
-      - name: Run backend tests
-        run: python manage.py test --settings=config.settings.test
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/backend-checks
 
   frontend-checks:
     name: Frontend checks
     runs-on: ubuntu-latest
     env:
       NPM_CONFIG_UPDATE_NOTIFIER: "false"
-    defaults:
-      run:
-        working-directory: frontend
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Type-check frontend
-        run: npm run lint
-
-      - name: Run frontend tests
-        run: npm run test:run
-
-      - name: Build PWA
-        timeout-minutes: 10
-        run: npm run build
-
-      - name: Verify PWA artifacts
-        timeout-minutes: 2
-        run: npm run pwa:verify
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/frontend-checks
 
   logging-runtime:
     name: Logging runtime and Compose checks

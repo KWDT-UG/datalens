@@ -1,0 +1,26 @@
+name: Backend checks
+description: Run the backend checks for CI and releases
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: backend/requirements/*.txt
+
+    - name: Install backend dependencies
+      shell: bash
+      working-directory: backend
+      run: python -m pip install -r requirements/dev.txt
+
+    - name: Run Django system checks
+      shell: bash
+      working-directory: backend
+      run: python manage.py check --settings=config.settings.test
+
+    - name: Run backend tests
+      shell: bash
+      working-directory: backend
+      run: python manage.py test --settings=config.settings.test
