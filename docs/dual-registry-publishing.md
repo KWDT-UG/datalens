@@ -23,11 +23,8 @@ In GitHub repository **Settings → Secrets and variables → Actions**, configu
 | `DOCKERHUB_USERNAME` | Variable or existing secret | Docker Hub account allowed to push the repository |
 | `DOCKERHUB_TOKEN` | Secret | Docker Hub token with Read and Write access |
 | `RAILWAY_TOKEN` | Secret | Railway project token for the `dev` environment |
-| `RAILWAY_PROJECT_ID` | Variable | `0129a638-27cb-4b19-8716-65972f8bbe8a` |
-| `RAILWAY_ENVIRONMENT_ID` | Variable | `18e69074-f8f5-47d0-bba8-e11373813a1a` |
-| `RAILWAY_BACKEND_SERVICE_ID` | Variable | `622907d5-c394-49d8-a079-5af91d46d640` |
-| `RAILWAY_FRONTEND_SERVICE_ID` | Variable | `9c3f8317-fce2-48b1-bd7a-e83c6cbd3cc9` |
-| `RAILWAY_FRONTEND_URL` | Variable | `https://agile-bravery-production-ea09.up.railway.app` |
+
+The staging workflow declares the fixed Railway project, environment, service IDs and frontend URL in its deployment job. The GitHub Actions repository secret `RAILWAY_TOKEN` is the only Railway-specific value to configure in GitHub.
 
 1. In Railway, open `skillful-surprise`, then **Project Settings → Tokens**. Create a project token scoped to **dev** and replace the GitHub Actions `RAILWAY_TOKEN` secret. The preflight checks the token’s project and environment via the Railway public API before promotion. It uses the `Project-Access-Token` header. The workflow uses the API directly, so npm and Railway CLI versions are outside the deployment path. [Railway API authentication](https://docs.railway.com/integrations/api)
 2. Keep `datalens` and `agile-bravery` on their Docker Hub staging sources with Railway image auto-updates disabled. GitHub Actions controls when both services deploy. The Railway frontend image uses the unprivileged Nginx runtime on port `8080`. Change the existing frontend public domain target port from `80` to `8080` as part of the first deployment. Keep `BACKEND_UPSTREAM` pointed at the backend’s private hostname and port. [Railway image auto-updates](https://docs.railway.com/deployments/image-auto-updates)
@@ -45,7 +42,7 @@ In GitHub repository **Settings → Secrets and variables → Actions**, configu
 
 The December 12 [staging run](https://github.com/KWDT-UG/datalens/actions/runs/49023129718) exported the same backend platform manifest (`b593c10e…`) and image config (`1b065bdb…`) in both builds. The literal saved from the local Docker image inspect matched the platform manifest digest. The push added an attested index (`dc295299…`), and the pull succeeded before the Docker daemon ID comparison failed. The image IDs came from different import paths. The build logs show no manifest or config drift from the cache, labels, arguments, platform or timestamps on that run. The three images in the [release run](https://github.com/KWDT-UG/datalens/actions/runs/49025427523) show the same pattern. Candidate and registry exports therefore cannot be compared using the daemon’s local `.Id` as the artifact identity. [Docker attestation storage](https://docs.docker.com/build/metadata/attestations/attestation-storage/) · [Buildx manifest promotion](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/)
 
-The [earlier Railway job](https://github.com/KWDT-UG/datalens/actions/runs/47710779137) loaded a masked `RAILWAY_TOKEN`, installed CLI 5.77.2 and received an invalid-token response. The logs do not reveal whether the secret was expired, mis-scoped or the wrong token type. Railway’s later `dev` backend deployment failed separately at `python manage.py migrate` because Django rejected `DJANGO_ALLOWED_HOSTS`.
+The [earlier Railway job](https://github.com/KWDT-UG/datalens/actions/runs/47710779137) loaded a masked `RAILWAY_TOKEN`, installed CLI 5.77.2 and received an invalid-token response. The token was later confirmed expired and replaced. Railway’s later `dev` backend deployment failed separately at `python manage.py migrate` because Django rejected `DJANGO_ALLOWED_HOSTS`.
 
 Run the registry regression tests with `python3 -m unittest discover -s tests/deployment -p test_registry_promotion.py`. Live Docker Hub publishing, Railway rollout and a fresh private GHCR release require external validation. Confirm the next release tag is unused and obtain approval before creating it.
 
