@@ -19,9 +19,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SMOKE_DIR: ${{ runner.temp }}/datalens-smoke
       SMOKE_PROJECT: datalens-smoke-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      - name: Set smoke test directory
+        shell: bash
+        run: echo "SMOKE_DIR=$RUNNER_TEMP/datalens-smoke" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - name: Build and load images locally
