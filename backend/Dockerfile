@@ -3,7 +3,7 @@ WORKDIR /src
 COPY --from=native_logging / /src/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o /datalens-log .
 
-FROM python:3.12-slim AS base
+FROM python:3.12-slim-trixie AS base
 
 ARG APP_VERSION
 ENV APP_VERSION=${APP_VERSION}
@@ -13,7 +13,7 @@ ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential libpq-dev libzstd1 \
+    && apt-get install -y --no-install-recommends build-essential libpq-dev libzstd1 login.defs passwd \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements/ ./requirements/

@@ -38,7 +38,10 @@ ENV TZ=UTC
 EXPOSE 8080
 
 # Railway uses a separate unprivileged runtime so local Compose keeps its port mapping.
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine AS railway
+FROM nginx/nginx-unprivileged:stable-alpine@sha256:4d4a6da0f8f556d28219a23cf9560936a6c340575989adb5446e56847bf74829 AS railway
+USER root
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
+USER 101
 COPY --from=native-build /datalens-log /usr/local/bin/datalens-log
 ARG APP_VERSION
 ARG DATALENS_ENVIRONMENT=staging
