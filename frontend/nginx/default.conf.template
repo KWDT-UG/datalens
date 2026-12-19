@@ -28,7 +28,7 @@ log_format datalens_safe escape=json
 error_log /dev/stderr warn;
 
 server {
-    listen 80;
+    listen ${NGINX_LISTEN_PORT};
     server_name _;
     server_tokens off;
     log_not_found off;
@@ -68,6 +68,11 @@ server {
     location ^~ /static/ { try_files $uri =404; }
     location ~* \.(?:js|mjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|eot|json|webmanifest|txt|xml|wasm)$ {
         try_files $uri =404;
+    }
+    location = /version.txt {
+        default_type text/plain;
+        expires -1;
+        return 200 "$datalens_version\n";
     }
     location / { try_files $uri $uri/ /index.html; }
 }

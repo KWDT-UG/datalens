@@ -258,15 +258,9 @@ dmjx/datalens:backend-sha-<git-sha>
 dmjx/datalens:frontend-sha-<git-sha>
 ```
 
-Railway staging should point at the moving `*-staging` tags with image auto
-updates enabled. Use an `Anytime` maintenance window if staging should redeploy
-as soon as Railway detects the new pushed tag. Production should remain
-manually promoted to a specific immutable `*-sha-<git-sha>` tag or image digest
-from a known-good staging run.
-
-The staging workflow publishes the backend image before the frontend image.
-This lets Railway redeploy the backend first, then restart the frontend Nginx
-proxy after the backend's private-network address has settled.
+The staging workflow verifies and promotes both images before it deploys to Railway.
+Private production images are released to GHCR on supported version-tag pushes.
+See the [dual-registry runbook](docs/dual-registry-publishing.md) for setup, checks, and rollback.
 
 The backend image starts Gunicorn with:
 

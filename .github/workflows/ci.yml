@@ -7,6 +7,14 @@ on:
   workflow_dispatch:
 
 jobs:
+  registry-promotion:
+    name: Registry promotion checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test immutable tags and staging recovery
+        run: python3 -m unittest discover -s tests/deployment -p test_registry_promotion.py
+
   backend-checks:
     name: Backend checks
     runs-on: ubuntu-latest

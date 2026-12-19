@@ -1,0 +1,154 @@
+name: Verify registry candidate
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      context:
+        required: true
+        type: string
+      image:
+        required: true
+        type: string
+      registry:
+        required: true
+        type: string
+      username:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      environment:
+        required: true
+        type: string
+    secrets:
+      registry-token:
+        required: true
+      registry-username:
+        required: false
+    outputs:
+      digest:
+        value: ${{ jobs.candidate.outputs.digest }}
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    env:
+      IMAGE: ${{ inputs.image }}
+      COMPONENT: ${{ inputs.component }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Validate registry configuration
+        shell: bash
+        env:
+          USERNAME: ${{ inputs.username || secrets.registry-username }}
+          TOKEN: ${{ secrets.registry-token }}
+        run: |
+          if [[ -z "$IMAGE" || -z "$USERNAME" || -z "$TOKEN" ]]; then
+            echo "Registry image repository, username and write token are required." >&2
+            exit 1
+          fi
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ inputs.registry }}
+          username: ${{ inputs.username || secrets.registry-username }}
+          password: ${{ secrets.registry-token }}
+      - name: Resolve any existing staging commit tag
+        if: inputs.environment == 'staging'
+        id: existing
+        run: |
+          digest="$(python3 scripts/ci/promote-images.py lookup "$IMAGE:$COMPONENT-$VERSION")"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Build and publish a run-specific candidate
+        if: steps.existing.outputs.digest == ''
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.context }}/Dockerfile
+          target: ${{ inputs.target }}
+          build-args: |
+            APP_VERSION=${{ env.VERSION }}
+            DATALENS_ENVIRONMENT=${{ inputs.environment }}
+          platforms: linux/amd64
+          build-contexts: |
+            native_logging=./deploy/logging/native
+          push: true
+          tags: ${{ env.IMAGE }}:candidate-${{ env.COMPONENT }}-${{ github.run_id }}-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+          cache-from: type=gha,scope=${{ inputs.environment }}-${{ inputs.component }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.environment }}-${{ inputs.component }}
+          provenance: true
+          sbom: true
+      - name: Pull the candidate by digest and verify its source and startup privacy
+        id: image
+        shell: bash
+        env:
+          DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          python3 scripts/ci/promote-images.py verify "$IMAGE" "$DIGEST"
+          image="$IMAGE@$DIGEST"
+          docker pull --platform linux/amd64 "$image"
+          revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
+          if [[ "$revision" != "$GITHUB_SHA" ]]; then
+            echo "Image revision $revision does not match $GITHUB_SHA for $image" >&2
+            exit 1
+          fi
+          python3 tests/deployment/native_image_probe.py "$COMPONENT" "$image"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Scan candidate image by digest
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.image.outputs.digest }}
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+      - name: Smoke-test production backend image
+        if: inputs.environment == 'production' && inputs.component == 'backend'
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        shell: bash
+        run: |
+          image="$IMAGE@$DIGEST"
+          docker run --rm --entrypoint python "$image" -c \
+            'import os; assert os.getuid() == 10001; assert os.environ["DJANGO_SETTINGS_MODULE"] == "config.settings.prod"'
+          if docker run --rm "$image" > /dev/null 2>&1; then
+            echo "Backend accepted missing required production settings" >&2
+            exit 1
+          fi
+      - name: Smoke-test frontend image
+        if: inputs.component == 'frontend'
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        shell: bash
+        run: |
+          name="datalens-smoke-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker run -d --rm --name "$name" -p 127.0.0.1:8080:8080 "$IMAGE@$DIGEST"
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          curl --fail --silent --show-error --output /dev/null \
+            --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 \
+            http://127.0.0.1:8080/
+      - name: Record verified candidate
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          {
+            echo "### $COMPONENT candidate"
+            echo "- Source: $GITHUB_SHA"
+            echo "- Verified digest: \`$IMAGE@$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"
