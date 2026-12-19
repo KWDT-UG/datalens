@@ -64,7 +64,6 @@ class NginxLoggingTests(unittest.TestCase):
                     port = free_port()
                     tls = filename.endswith("nginx-https.conf")
                     config = (ROOT / filename).read_text()
-                    config = config.replace("${NGINX_LISTEN_PORT}", "8080")
                     if tls:
                         subprocess.run(
                             [

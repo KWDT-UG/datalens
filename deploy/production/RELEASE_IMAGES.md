@@ -5,12 +5,12 @@ both applications before publishing these coordinated images:
 
 - `ghcr.io/kwdt-ug/datalens-backend:<tag>` — backend `production` target.
 - `ghcr.io/kwdt-ug/datalens-frontend:<tag>` — hardened frontend `onprem` target.
+- `ghcr.io/kwdt-ug/datalens-postgres:<tag>` — PostgreSQL `production` target.
 
-Both images currently target `linux/amd64`, matching the Ubuntu rehearsal. Each
+All images currently target `linux/amd64`, matching the Ubuntu rehearsal. Each
 has source revision/version labels, BuildKit provenance and SBOM attestations.
 Attestations are not a vulnerability scan or production acceptance evidence.
-The existing `staging-images.yml` workflow remains unchanged: main-branch staging
-builds, Docker Hub publication and Railway redeploys continue separately.
+For manual VM testing, see the [Ubuntu test bundle](../onprem-test/README.md).
 
 ## Publishing
 

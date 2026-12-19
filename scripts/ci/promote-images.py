@@ -99,31 +99,6 @@ def promote_immutable(tags):
         require_digest(ref, digest)
 
 
-def promote_staging(tags):
-    previous = [(ref, digest, lookup(ref)) for ref, digest in tags]
-    attempted = []
-    try:
-        for ref, digest, current in previous:
-            if digest != current:
-                attempted.append((ref, digest, current))
-                copy_tag(ref, digest)
-        for ref, digest in tags:
-            require_digest(ref, digest)
-    except Exception:
-        # A push can reach the registry even when the client reports a failure.
-        for ref, digest, current in reversed(attempted):
-            try:
-                actual = lookup(ref)
-                if actual == digest and current:
-                    copy_tag(ref, current)
-                    print(f"Restored previous staging digest for {ref}", file=sys.stderr)
-                elif actual != current:
-                    print(f"Review {ref} manually before redeploying", file=sys.stderr)
-            except (RuntimeError, subprocess.SubprocessError) as exc:
-                print(f"Could not restore {ref}: {exc}", file=sys.stderr)
-        raise
-
-
 def record(tags):
     lines = ["### Verified registry tags"]
     lines.extend(f"- `{ref}@{digest}`" for ref, digest in tags)
@@ -136,24 +111,12 @@ def record(tags):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["lookup", "verify", "staging", "release"])
+    parser.add_argument("operation", choices=["verify", "release"])
     parser.add_argument("image")
     parser.add_argument("values", nargs="*")
     args = parser.parse_args()
-    if args.operation == "lookup" and not args.values:
-        print(lookup(args.image) or "")
-        return
     if args.operation == "verify" and len(args.values) == 1:
         verify_index(args.image, args.values[0])
-        return
-    if args.operation == "staging" and len(args.values) == 3:
-        revision, backend, frontend = args.values
-        components = [("backend", backend), ("frontend", frontend)]
-        immutable = [(f"{args.image}:{name}-sha-{revision}", digest) for name, digest in components]
-        moving = [(f"{args.image}:{name}-staging", digest) for name, digest in components]
-        promote_immutable(immutable)
-        promote_staging(moving)
-        record(immutable + moving)
         return
     if args.operation == "release" and len(args.values) == 4:
         version, backend, frontend, postgres = args.values

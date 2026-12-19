@@ -357,22 +357,22 @@ class AdminApiTests(TestCase):
         invitation_response = self.client.post(
             reverse("admin-invitation-list"),
             {
-                "email": "railway.invited@example.com",
-                "first_name": "Railway",
+                "email": "staging.invited@example.com",
+                "first_name": "Staging",
                 "last_name": "Invite",
                 "workforce_type": WorkforceType.STAFF,
                 "position_title": "Staging Tester",
                 "role": UserRole.PROGRAMME_MANAGER,
             },
             format="json",
-            HTTP_ORIGIN="https://datalens-staging.up.railway.app",
+            HTTP_ORIGIN="https://staging.example.com",
         )
 
         self.assertEqual(invitation_response.status_code, status.HTTP_201_CREATED)
         invitation_url = invitation_response.data["data"]["invitation_url"]
         self.assertTrue(
             invitation_url.startswith(
-                "https://datalens-staging.up.railway.app/accept-invite?token="
+                "https://staging.example.com/accept-invite?token="
             )
         )
         self.assertIn(invitation_url, mail.outbox[0].body)

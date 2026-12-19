@@ -37,22 +37,6 @@ COPY nginx/onprem.conf /etc/nginx/conf.d/default.conf
 ENV TZ=UTC
 EXPOSE 8080
 
-# Railway uses a separate unprivileged runtime so local Compose keeps its port mapping.
-FROM nginx/nginx-unprivileged:stable-alpine@sha256:4d4a6da0f8f556d28219a23cf9560936a6c340575989adb5446e56847bf74829 AS railway
-USER root
-RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
-USER 101
-COPY --from=native-build /datalens-log /usr/local/bin/datalens-log
-ARG APP_VERSION
-ARG DATALENS_ENVIRONMENT=staging
-ENV APP_VERSION=${APP_VERSION} DATALENS_ENVIRONMENT=${DATALENS_ENVIRONMENT}
-ENV BACKEND_UPSTREAM=http://backend:8000 NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 NGINX_LISTEN_PORT=8080 TZ=UTC
-COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
-COPY --from=build /app/logging-metadata.conf /etc/nginx/conf.d/00-logging-metadata.conf
-COPY --from=build /app/dist /usr/share/nginx/html
-ENTRYPOINT ["/usr/local/bin/datalens-log", "frontend", "--", "/docker-entrypoint.sh"]
-CMD ["nginx", "-g", "daemon off;"]
-
 FROM nginx:1.27-alpine AS production
 COPY --from=native-build /datalens-log /usr/local/bin/datalens-log
 ARG APP_VERSION
@@ -61,7 +45,7 @@ ENV APP_VERSION=${APP_VERSION} DATALENS_ENVIRONMENT=${DATALENS_ENVIRONMENT}
 ENTRYPOINT ["/usr/local/bin/datalens-log", "frontend", "--", "/docker-entrypoint.sh"]
 CMD ["nginx", "-g", "daemon off;"]
 ENV BACKEND_UPSTREAM=http://backend:8000
-ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 NGINX_LISTEN_PORT=80
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/logging-metadata.conf /etc/nginx/conf.d/00-logging-metadata.conf
 COPY --from=build /app/dist /usr/share/nginx/html
