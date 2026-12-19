@@ -69,10 +69,5 @@ server {
     location ~* \.(?:js|mjs|css|map|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|eot|json|webmanifest|txt|xml|wasm)$ {
         try_files $uri =404;
     }
-    location = /version.txt {
-        default_type text/plain;
-        expires -1;
-        return 200 "$datalens_version\n";
-    }
     location / { try_files $uri $uri/ /index.html; }
 }

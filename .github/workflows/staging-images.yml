@@ -143,12 +143,8 @@ jobs:
       IMAGE: ${{ vars.DOCKER_IMAGE_REPOSITORY || 'dmjx/datalens' }}
       BACKEND_DIGEST: ${{ needs.backend-candidate.outputs.digest }}
       FRONTEND_DIGEST: ${{ needs.frontend-candidate.outputs.digest }}
-      # Fixed, non-secret Railway staging target. Keep the project token in Actions secrets.
-      RAILWAY_PROJECT_ID: 0129a638-27cb-4b19-8716-65972f8bbe8a
-      RAILWAY_ENVIRONMENT_ID: 18e69074-f8f5-47d0-bba8-e11373813a1a
-      RAILWAY_BACKEND_SERVICE_ID: 622907d5-c394-49d8-a079-5af91d46d640
-      RAILWAY_FRONTEND_SERVICE_ID: 9c3f8317-fce2-48b1-bd7a-e83c6cbd3cc9
-      RAILWAY_FRONTEND_URL: https://agile-bravery-production-ea09.up.railway.app
+      RAILWAY_BACKEND_SERVICE: ${{ vars.RAILWAY_BACKEND_SERVICE || 'datalens' }}
+      RAILWAY_FRONTEND_SERVICE: ${{ vars.RAILWAY_FRONTEND_SERVICE || 'agile-bravery' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check whether this commit is still main
@@ -170,11 +166,9 @@ jobs:
         with:
           username: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Validate Railway project token, service sources and smoke-test URL
+      - name: Install Railway CLI
         if: steps.main.outputs.current == 'true'
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-        run: python3 scripts/ci/railway-staging.py preflight
+        run: npm install --global @railway/cli@5.77.2
       - name: Promote and verify both Docker Hub tags
         if: steps.main.outputs.current == 'true'
         shell: bash
@@ -185,8 +179,10 @@ jobs:
             exit 1
           fi
           python3 scripts/ci/promote-images.py staging "$IMAGE" "$GITHUB_SHA" "$BACKEND_DIGEST" "$FRONTEND_DIGEST"
-      - name: Deploy both services and verify the running commit
+      - name: Redeploy Railway backend and frontend
         if: steps.main.outputs.current == 'true'
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-        run: python3 scripts/ci/railway-staging.py deploy
+        run: |
+          railway redeploy --service "$RAILWAY_BACKEND_SERVICE" --yes
+          railway redeploy --service "$RAILWAY_FRONTEND_SERVICE" --yes

@@ -1,6 +1,4 @@
 import logging
-import os
-import re
 
 from django.contrib import admin
 from django.db import Error, connection
@@ -55,14 +53,7 @@ from apps.resources.views import (
 
 
 def health_check(_request):
-    response = JsonResponse({"status": "ok"})
-    version = os.getenv("APP_VERSION", "")
-    if os.getenv("DATALENS_ENVIRONMENT") == "staging" and re.fullmatch(
-        r"sha-[0-9a-f]{40}", version
-    ):
-        response["X-Data-Lens-Version"] = version
-        response["Cache-Control"] = "no-store"
-    return response
+    return JsonResponse({"status": "ok"})
 
 
 def readiness_check(_request):
