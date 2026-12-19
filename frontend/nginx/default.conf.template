@@ -28,7 +28,7 @@ log_format datalens_safe escape=json
 error_log /dev/stderr warn;
 
 server {
-    listen 80;
+    listen ${NGINX_LISTEN_PORT};
     server_name _;
     server_tokens off;
     log_not_found off;

@@ -6,12 +6,8 @@ on:
       - main
   workflow_dispatch:
 
-env:
-  DOCKER_IMAGE_REPOSITORY: ${{ vars.DOCKER_IMAGE_REPOSITORY || secrets.DOCKER_IMAGE_REPOSITORY }}
-  DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-  DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-  RAILWAY_BACKEND_SERVICE: ${{ vars.RAILWAY_BACKEND_SERVICE }}
-  RAILWAY_FRONTEND_SERVICE: ${{ vars.RAILWAY_FRONTEND_SERVICE }}
+permissions:
+  contents: read
 
 jobs:
   native-source-checks:
@@ -97,286 +93,96 @@ jobs:
         timeout-minutes: 2
         run: npm run pwa:verify
 
-  build-and-push-backend:
-    name: Build and push backend image
-    runs-on: ubuntu-latest
-    needs:
-      - backend-checks
-      - frontend-checks
-      - native-source-checks
+
+  backend-candidate:
+    name: Verify backend candidate
+    needs: [backend-checks, frontend-checks, native-source-checks]
     if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/registry-candidate.yml
+    with:
+      component: backend
+      target: production
+      context: ./backend
+      image: ${{ vars.DOCKER_IMAGE_REPOSITORY || 'dmjx/datalens' }}
+      registry: docker.io
+      username: ${{ vars.DOCKERHUB_USERNAME }}
+      version: sha-${{ github.sha }}
+      environment: staging
+    secrets:
+      registry-token: ${{ secrets.DOCKERHUB_TOKEN }}
+      registry-username: ${{ secrets.DOCKERHUB_USERNAME }}
 
+  frontend-candidate:
+    name: Verify frontend candidate
+    needs: [backend-checks, frontend-checks, native-source-checks]
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/registry-candidate.yml
+    with:
+      component: frontend
+      target: railway
+      context: ./frontend
+      image: ${{ vars.DOCKER_IMAGE_REPOSITORY || 'dmjx/datalens' }}
+      registry: docker.io
+      username: ${{ vars.DOCKERHUB_USERNAME }}
+      version: sha-${{ github.sha }}
+      environment: staging
+    secrets:
+      registry-token: ${{ secrets.DOCKERHUB_TOKEN }}
+      registry-username: ${{ secrets.DOCKERHUB_USERNAME }}
+
+  promote-and-deploy:
+    name: Promote staging pair and deploy to Railway
+    needs: [backend-candidate, frontend-candidate]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    concurrency:
+      group: datalens-staging-promotion
+      cancel-in-progress: false
+    env:
+      IMAGE: ${{ vars.DOCKER_IMAGE_REPOSITORY || 'dmjx/datalens' }}
+      BACKEND_DIGEST: ${{ needs.backend-candidate.outputs.digest }}
+      FRONTEND_DIGEST: ${{ needs.frontend-candidate.outputs.digest }}
+      RAILWAY_BACKEND_SERVICE: ${{ vars.RAILWAY_BACKEND_SERVICE || 'datalens' }}
+      RAILWAY_FRONTEND_SERVICE: ${{ vars.RAILWAY_FRONTEND_SERVICE || 'agile-bravery' }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Validate Docker image configuration
+      - uses: actions/checkout@v4
+      - name: Check whether this commit is still main
+        id: main
+        shell: bash
         run: |
-          missing=0
-          if [ -z "$DOCKER_IMAGE_REPOSITORY" ]; then
-            echo "DOCKER_IMAGE_REPOSITORY must be set as a repository variable or secret."
-            missing=1
+          head="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping staging promotion of $GITHUB_SHA because main is at $head." >> "$GITHUB_STEP_SUMMARY"
           fi
-          if [ -z "$DOCKERHUB_USERNAME" ]; then
-            echo "DOCKERHUB_USERNAME must be set as a repository variable or secret."
-            missing=1
-          fi
-          if [ -z "$DOCKERHUB_TOKEN" ]; then
-            echo "DOCKERHUB_TOKEN must be set as a repository secret."
-            missing=1
-          fi
-          exit "$missing"
-
+      - name: Set up Docker Buildx
+        if: steps.main.outputs.current == 'true'
+        uses: docker/setup-buildx-action@v3
       - name: Log in to Docker Hub
+        if: steps.main.outputs.current == 'true'
         uses: docker/login-action@v3
         with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN }}
-
-      - name: Generate Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.DOCKER_IMAGE_REPOSITORY }}
-          tags: |
-            type=raw,value=backend-staging
-            type=sha,prefix=backend-sha-,format=long
-          labels: |
-            org.opencontainers.image.title=KWDT Data Lens backend
-            org.opencontainers.image.description=KWDT Data Lens backend staging image
-
-      - name: Build candidate for source privacy checks
-        id: candidate
-        uses: docker/build-push-action@v6
-        with:
-          context: ./backend
-          file: ./backend/Dockerfile
-          build-args: |
-            APP_VERSION=sha-${{ github.sha }}
-            DATALENS_ENVIRONMENT=staging
-          build-contexts: |
-            native_logging=./deploy/logging/native
-          push: false
-          load: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=backend
-          provenance: false
-          sbom: false
-
-      - name: Verify candidate native output before publication
-        id: verified_candidate
-        run: |
-          candidate="$(docker image inspect --format '{{.Id}}' "${DOCKER_IMAGE_REPOSITORY}:backend-staging")"
-          python3 tests/deployment/native_image_probe.py backend "$candidate"
-          echo "image_id=$candidate" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push backend image
-        id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: ./backend
-          file: ./backend/Dockerfile
-          build-args: |
-            APP_VERSION=sha-${{ github.sha }}
-            DATALENS_ENVIRONMENT=staging
-          build-contexts: |
-            native_logging=./deploy/logging/native
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
-
-      - name: Verify published image matches tested candidate
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          image="${DOCKER_IMAGE_REPOSITORY}@$DIGEST"
-          docker pull "$image"
-          test "$(docker image inspect --format '{{.Id}}' "$image")" = '${{ steps.verified_candidate.outputs.image_id }}'
-          python3 tests/deployment/native_image_probe.py backend "$image"
-
-      - name: Summarize published image
-        run: |
-          {
-            echo "### backend image"
-            echo "- Moving staging tag: \`${DOCKER_IMAGE_REPOSITORY}:backend-staging\`"
-            echo "- Commit tag: \`${DOCKER_IMAGE_REPOSITORY}:backend-sha-${GITHUB_SHA}\`"
-            echo "- Image digest: \`${{ steps.build.outputs.digest }}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  build-and-push-frontend:
-    name: Build and push frontend image
-    runs-on: ubuntu-latest
-    needs:
-      - build-and-push-backend
-      - frontend-checks
-    if: github.ref == 'refs/heads/main'
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Validate Docker image configuration
-        run: |
-          missing=0
-          if [ -z "$DOCKER_IMAGE_REPOSITORY" ]; then
-            echo "DOCKER_IMAGE_REPOSITORY must be set as a repository variable or secret."
-            missing=1
-          fi
-          if [ -z "$DOCKERHUB_USERNAME" ]; then
-            echo "DOCKERHUB_USERNAME must be set as a repository variable or secret."
-            missing=1
-          fi
-          if [ -z "$DOCKERHUB_TOKEN" ]; then
-            echo "DOCKERHUB_TOKEN must be set as a repository secret."
-            missing=1
-          fi
-          exit "$missing"
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ env.DOCKERHUB_TOKEN }}
-
-      - name: Generate Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.DOCKER_IMAGE_REPOSITORY }}
-          tags: |
-            type=raw,value=frontend-staging
-            type=sha,prefix=frontend-sha-,format=long
-          labels: |
-            org.opencontainers.image.title=KWDT Data Lens frontend
-            org.opencontainers.image.description=KWDT Data Lens frontend staging image
-
-      - name: Build candidate for source privacy checks
-        id: candidate
-        uses: docker/build-push-action@v6
-        with:
-          context: ./frontend
-          file: ./frontend/Dockerfile
-          build-args: |
-            APP_VERSION=sha-${{ github.sha }}
-            DATALENS_ENVIRONMENT=staging
-          target: production
-          build-contexts: |
-            native_logging=./deploy/logging/native
-          push: false
-          load: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=frontend
-          provenance: false
-          sbom: false
-
-      - name: Verify candidate native output before publication
-        id: verified_candidate
-        run: |
-          candidate="$(docker image inspect --format '{{.Id}}' "${DOCKER_IMAGE_REPOSITORY}:frontend-staging")"
-          python3 tests/deployment/native_image_probe.py frontend "$candidate"
-          echo "image_id=$candidate" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push frontend image
-        id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: ./frontend
-          file: ./frontend/Dockerfile
-          build-args: |
-            APP_VERSION=sha-${{ github.sha }}
-            DATALENS_ENVIRONMENT=staging
-          target: production
-          build-contexts: |
-            native_logging=./deploy/logging/native
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
-
-      - name: Verify published image matches tested candidate
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          image="${DOCKER_IMAGE_REPOSITORY}@$DIGEST"
-          docker pull "$image"
-          test "$(docker image inspect --format '{{.Id}}' "$image")" = '${{ steps.verified_candidate.outputs.image_id }}'
-          python3 tests/deployment/native_image_probe.py frontend "$image"
-
-      - name: Summarize published image
-        run: |
-          {
-            echo "### frontend image"
-            echo "- Moving staging tag: \`${DOCKER_IMAGE_REPOSITORY}:frontend-staging\`"
-            echo "- Commit tag: \`${DOCKER_IMAGE_REPOSITORY}:frontend-sha-${GITHUB_SHA}\`"
-            echo "- Image digest: \`${{ steps.build.outputs.digest }}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  redeploy-backend:
-    name: Redeploy Railway backend
-    runs-on: ubuntu-latest
-    needs:
-      - build-and-push-backend
-    if: github.ref == 'refs/heads/main'
-    env:
-      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-
-    steps:
-      - name: Validate Railway configuration
-        run: |
-          missing=0
-          if [ -z "$RAILWAY_TOKEN" ]; then
-            echo "RAILWAY_TOKEN must be set as a repository secret."
-            missing=1
-          fi
-          if [ -z "$RAILWAY_BACKEND_SERVICE" ]; then
-            echo "RAILWAY_BACKEND_SERVICE must be set as a repository variable."
-            missing=1
-          fi
-          exit "$missing"
-
+          username: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Install Railway CLI
-        run: npm install --global @railway/cli
-
-      - name: Redeploy backend from backend-staging
-        run: railway redeploy --service "$RAILWAY_BACKEND_SERVICE" --yes
-
-  redeploy-frontend:
-    name: Redeploy Railway frontend
-    runs-on: ubuntu-latest
-    needs:
-      - build-and-push-frontend
-      - redeploy-backend
-    if: github.ref == 'refs/heads/main'
-    env:
-      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-
-    steps:
-      - name: Validate Railway configuration
+        if: steps.main.outputs.current == 'true'
+        run: npm install --global @railway/cli@5.77.2
+      - name: Promote and verify both Docker Hub tags
+        if: steps.main.outputs.current == 'true'
+        shell: bash
         run: |
-          missing=0
-          if [ -z "$RAILWAY_TOKEN" ]; then
-            echo "RAILWAY_TOKEN must be set as a repository secret."
-            missing=1
+          head="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "main advanced to $head before promotion. Run staging for the current head."
+            exit 1
           fi
-          if [ -z "$RAILWAY_FRONTEND_SERVICE" ]; then
-            echo "RAILWAY_FRONTEND_SERVICE must be set as a repository variable."
-            missing=1
-          fi
-          exit "$missing"
-
-      - name: Install Railway CLI
-        run: npm install --global @railway/cli
-
-      - name: Redeploy frontend from frontend-staging
-        run: railway redeploy --service "$RAILWAY_FRONTEND_SERVICE" --yes
+          python3 scripts/ci/promote-images.py staging "$IMAGE" "$GITHUB_SHA" "$BACKEND_DIGEST" "$FRONTEND_DIGEST"
+      - name: Redeploy Railway backend and frontend
+        if: steps.main.outputs.current == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          railway redeploy --service "$RAILWAY_BACKEND_SERVICE" --yes
+          railway redeploy --service "$RAILWAY_FRONTEND_SERVICE" --yes

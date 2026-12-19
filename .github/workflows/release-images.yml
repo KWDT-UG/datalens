@@ -16,6 +16,7 @@ concurrency:
 jobs:
   native-source-checks:
     name: Native source privacy checks
+    needs: release-metadata
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,160 +122,85 @@ jobs:
         timeout-minutes: 2
         run: npm run pwa:verify
 
-  publish:
-    name: Publish ${{ matrix.component }}
-    runs-on: ubuntu-latest
+
+  backend-candidate:
+    name: Verify backend candidate
     needs: [release-metadata, backend-checks, frontend-checks, native-source-checks]
     permissions:
       contents: read
       packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - component: backend
-            target: production
-            context: ./backend
-            file: ./backend/Dockerfile
-          - component: frontend
-            target: onprem
-            context: ./frontend
-            file: ./frontend/Dockerfile
-          - component: postgres
-            target: production
-            context: ./deploy/production/postgres
-            file: ./deploy/production/postgres/Dockerfile
+    uses: ./.github/workflows/registry-candidate.yml
+    with:
+      component: backend
+      target: production
+      context: ./backend
+      image: ${{ format('ghcr.io/{0}/datalens-backend', needs.release-metadata.outputs.namespace) }}
+      registry: ghcr.io
+      username: ${{ github.actor }}
+      version: ${{ needs.release-metadata.outputs.version }}
+      environment: production
+    secrets:
+      registry-token: ${{ secrets.GITHUB_TOKEN }}
+
+  frontend-candidate:
+    name: Verify frontend candidate
+    needs: [release-metadata, backend-checks, frontend-checks, native-source-checks]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/registry-candidate.yml
+    with:
+      component: frontend
+      target: onprem
+      context: ./frontend
+      image: ${{ format('ghcr.io/{0}/datalens-frontend', needs.release-metadata.outputs.namespace) }}
+      registry: ghcr.io
+      username: ${{ github.actor }}
+      version: ${{ needs.release-metadata.outputs.version }}
+      environment: production
+    secrets:
+      registry-token: ${{ secrets.GITHUB_TOKEN }}
+
+  postgres-candidate:
+    name: Verify postgres candidate
+    needs: [release-metadata, backend-checks, frontend-checks, native-source-checks]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/registry-candidate.yml
+    with:
+      component: postgres
+      target: production
+      context: ./deploy/production/postgres
+      image: ${{ format('ghcr.io/{0}/datalens-postgres', needs.release-metadata.outputs.namespace) }}
+      registry: ghcr.io
+      username: ${{ github.actor }}
+      version: ${{ needs.release-metadata.outputs.version }}
+      environment: production
+    secrets:
+      registry-token: ${{ secrets.GITHUB_TOKEN }}
+
+  promote:
+    name: Promote verified GHCR release
+    needs: [release-metadata, backend-candidate, frontend-candidate, postgres-candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
     env:
-      IMAGE: ghcr.io/${{ needs.release-metadata.outputs.namespace }}/datalens-${{ matrix.component }}
+      IMAGE_PREFIX: ghcr.io/${{ needs.release-metadata.outputs.namespace }}/datalens
       VERSION: ${{ needs.release-metadata.outputs.version }}
+      BACKEND_DIGEST: ${{ needs.backend-candidate.outputs.digest }}
+      FRONTEND_DIGEST: ${{ needs.frontend-candidate.outputs.digest }}
+      POSTGRES_DIGEST: ${{ needs.postgres-candidate.outputs.digest }}
     steps:
-      - name: Check out tagged source
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build candidate for source privacy checks
-        id: candidate
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.file }}
-          target: ${{ matrix.target }}
-          build-args: |
-            APP_VERSION=${{ env.VERSION }}
-          platforms: linux/amd64
-          build-contexts: |
-            native_logging=./deploy/logging/native
-          push: false
-          load: true
-          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ env.VERSION }}
-          cache-from: type=gha,scope=release-${{ matrix.component }}
-          provenance: false
-          sbom: false
-
-      - name: Verify candidate native output before publication
-        id: verified_candidate
-        run: |
-          candidate="$(docker image inspect --format '{{.Id}}' "$IMAGE:$VERSION")"
-          python3 tests/deployment/native_image_probe.py '${{ matrix.component }}' "$candidate"
-          echo "image_id=$candidate" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push versioned image
-        id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.file }}
-          target: ${{ matrix.target }}
-          build-args: |
-            APP_VERSION=${{ env.VERSION }}
-          platforms: linux/amd64
-          build-contexts: |
-            native_logging=./deploy/logging/native
-          push: true
-          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ env.VERSION }}
-          cache-from: type=gha,scope=release-${{ matrix.component }}
-          cache-to: type=gha,mode=max,scope=release-${{ matrix.component }}
-          provenance: true
-          sbom: true
-
-      - name: Scan published image
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
-          severity: CRITICAL,HIGH
-          exit-code: '1'
-          ignore-unfixed: true
-
-      - name: Verify native startup output is source sanitized
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          docker pull "$IMAGE@$DIGEST"
-          test "$(docker image inspect --format '{{.Id}}' "$IMAGE@$DIGEST")" = '${{ steps.verified_candidate.outputs.image_id }}'
-          python3 tests/deployment/native_image_probe.py '${{ matrix.component }}' "$IMAGE@$DIGEST"
-
-      - name: Smoke-test backend image
-        if: matrix.component == 'backend'
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        shell: bash
-        run: |
-          image="$IMAGE@$DIGEST"
-          docker pull "$image"
-          docker run --rm --entrypoint python "$image" -c             'import os; assert os.getuid() == 10001; assert os.environ["DJANGO_SETTINGS_MODULE"] == "config.settings.prod"'
-          if docker run --rm "$image" > /dev/null 2>&1; then
-            echo "Backend accepted missing required production settings" >&2
-            exit 1
-          fi
-
-      - name: Smoke-test frontend image
-        if: matrix.component == 'frontend'
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        shell: bash
-        run: |
-          image="$IMAGE@$DIGEST"
-          docker pull "$image"
-          user="$(docker image inspect --format '{{.Config.User}}' "$image")"
-          test -n "$user" && test "$user" != 0 && test "$user" != root
-          name="datalens-release-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          docker run -d --rm --name "$name" --network host "$image"
-          trap 'docker rm -f "$name" > /dev/null 2>&1 || true' EXIT
-          ready=0
-          for attempt in {1..30}; do
-            if curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/; then
-              ready=1
-              break
-            fi
-            sleep 1
-          done
-          test "$ready" = 1
-
-      - name: Record published image
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        shell: bash
-        run: |
-          {
-            echo "### $IMAGE:$VERSION"
-            echo "- Source: $GITHUB_SHA"
-            echo "- Target: ${{ matrix.target }} (linux/amd64)"
-            echo "- Compose reference: \`$IMAGE:$VERSION@$DIGEST\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish immutable version tags and verify digests
+        run: python3 scripts/ci/promote-images.py release "$IMAGE_PREFIX" "$VERSION" "$BACKEND_DIGEST" "$FRONTEND_DIGEST" "$POSTGRES_DIGEST"
